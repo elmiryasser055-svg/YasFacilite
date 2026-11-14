@@ -1,0 +1,47 @@
+// backend/modules/customers/customers.schema.ts
+// Zod schemas للزبائن.
+
+import { z } from "zod";
+
+// --- Create ---
+export const createCustomerSchema = z.object({
+  firstName: z.string().min(2, "الاسم مطلوب (حرفان على الأقل).").max(50),
+  lastName: z.string().min(2, "اللقب مطلوب (حرفان على الأقل).").max(50),
+  ccp: z
+    .string()
+    .min(1, "CCP مطلوب.")
+    .max(10, "CCP: 10 أرقام كحد أقصى.")
+    .regex(/^\d+$/, "CCP: أرقام فقط."),
+  ccpKey: z.string().min(1).max(2).regex(/^\d+$/, "مفتاح CCP: أرقام فقط."),
+  phone: z.string().max(20).optional(),
+  address: z.string().max(200).optional(),
+  notes: z.string().max(500).optional(),
+});
+
+// --- Update ---
+export const updateCustomerSchema = z.object({
+  id: z.number().int().positive(),
+  firstName: z.string().min(2).max(50).optional(),
+  lastName: z.string().min(2).max(50).optional(),
+  ccp: z.string().min(1).max(10).regex(/^\d+$/).optional(),
+  ccpKey: z.string().min(1).max(2).regex(/^\d+$/).optional(),
+  phone: z.string().max(20).optional(),
+  address: z.string().max(200).optional(),
+  notes: z.string().max(500).optional(),
+});
+
+// --- ID lookup ---
+export const customerIdSchema = z.object({ id: z.number().int().positive() });
+
+// --- Search ---
+export const searchCustomersSchema = z.object({
+  query: z.string().max(100),
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(1).max(100).default(30),
+});
+
+// --- استخراج الأنواع ---
+export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
+export type UpdateCustomerInput = z.infer<typeof updateCustomerSchema>;
+export type SearchCustomersInput = z.infer<typeof searchCustomersSchema>;
+

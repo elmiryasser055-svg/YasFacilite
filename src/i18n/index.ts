@@ -1,0 +1,111 @@
+// frontend/src/i18n/index.ts
+// YasFacilite — إعداد i18next (AR/FR + RTL/LTR + namespaces).
+// يُحمّل قبل أول render من main.tsx (await i18n.init(...)).
+
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+
+import { ar } from "./locales/ar";
+import { fr } from "./locales/fr";
+
+import type { Language } from "../types";
+
+// ============================================================
+// Resources
+// ============================================================
+// كل لغة تشمل namespaces مدمجة (لا fetch). الأسماء:
+//   common, auth, layout, validation, customers, products,
+//   contracts, debits, payments, reports, settings, backup,
+//   license, system, print, errors.
+
+export const SUPPORTED_LANGUAGES: Language[] = ["ar", "fr"];
+export const DEFAULT_LANGUAGE: Language = "ar";
+export const FALLBACK_LANGUAGE: Language = "ar";
+
+export const NAMESPACES = [
+  "common",
+  "auth",
+  "layout",
+  "validation",
+  "customers",
+  "products",
+  "contracts",
+  "debits",
+  "payments",
+  "reports",
+  "settings",
+  "backup",
+  "license",
+  "system",
+  "print",
+  "errors",
+] as const;
+
+export type Namespace = (typeof NAMESPACES)[number];
+
+// ============================================================
+// تهيئة i18next
+// ============================================================
+void i18n.use(initReactI18next).init({
+  resources: {
+    ar: { ...flatten(ar) },
+    fr: { ...flatten(fr) },
+  },
+  lng: DEFAULT_LANGUAGE,
+  fallbackLng: FALLBACK_LANGUAGE,
+  defaultNS: "common",
+  ns: [...NAMESPACES],
+  // استعمال '.' كفاصل namespace: "auth.setupTitle" → ns=auth, key=setupTitle
+  // بدل الفاصل الافتراضي ':' الذي يجبر الكتابة "auth:setupTitle".
+  nsSeparator: ".",
+  // keySeparator يبقى '.' (افتراضي) للمفاتيح المتداخلة مثل debits.status.pending
+  // → ns=debits, key="status.pending" → status → pending.
+  keySeparator: ".",
+  interpolation: {
+    // React يتكفّل بالهروب.
+    escapeValue: false,
+  },
+  react: {
+    useSuspense: false,
+  },
+  returnNull: false,
+});
+
+// ============================================================
+// Helpers
+// ============================================================
+
+// flatten: يحوّل { common: {...}, auth: {...} } إلى الصيغة التي يقبلها
+// i18next resources (مفاتيح مستوية).
+function flatten(
+  bundles: Record<string, Record<string, unknown>>
+): Record<string, Record<string, unknown>> {
+  return bundles;
+}
+
+// ============================================================
+// تبديل اللغة + تحديث dir
+// ============================================================
+export async function changeLanguage(lang: Language): Promise<void> {
+  await i18n.changeLanguage(lang);
+  applyDocumentDir(lang);
+}
+
+// applyDocumentDir — يضبط dir و lang على <html>.
+// ar → rtl, fr → ltr.
+export function applyDocumentDir(lang: Language): void {
+  if (typeof document === "undefined") return;
+  const html = document.documentElement;
+  html.lang = lang;
+  html.dir = lang === "ar" ? "rtl" : "ltr";
+}
+
+// getInitialLanguage — يستخدم التفضيل المحفوظ أو الافتراضي.
+export function getInitialLanguage(): Language {
+  if (typeof localStorage === "undefined") return DEFAULT_LANGUAGE;
+  const stored = localStorage.getItem("yasfacilite.lang");
+  if (stored === "ar" || stored === "fr") return stored;
+  return DEFAULT_LANGUAGE;
+}
+
+export default i18n;
