@@ -1,0 +1,410 @@
+// backend/modules/contracts/contracts.service.ts
+// منطق العقود والبنود وتوليد الأقساط.
+// هذا هو قلب النظام: إنشاء عقد → بند → N قسط في transaction واحدة.
+
+import { eq, and, isNull } from "drizzle-orm";
+import { getDb } from "../../lib/db";
+import {
+  contracts,
+  contractItems,
+  installments,
+  customers,
+  products,
+  stores,
+  referenceSequences,
+} from "../../../db/schema";
+import { logChange, generateUuid } from "../../lib/sync";
+import {
+  computeDFin,
+  generateDueDates,
+  fromIso,
+  toIso,
+  padCcp,
+  getMonthYear,
+} from "../../lib/dateUtils";
+import { NotFoundError, BusinessRuleError } from "../../middleware/errors";
+import type { Session } from "../../lib/auth";
+import type { CreateContractItemInput } from "./contracts.schema";
+
+// ============================================================
+// createContractItem — القلب: عقد + بند + أقساط في transaction
+// ============================================================
+
+export async function createContractItem(
+  input: CreateContractItemInput,
+  session: Session
+) {
+  const db = getDb();
+
+  return db.transaction((tx) => {
+    // 1. التحقق من الزبون
+    const customer = tx
+      .select()
+      .from(customers)
+      .where(
+        and(
+          eq(customers.id, input.customerId),
+          eq(customers.storeId, session.storeId),
+          isNull(customers.deletedAt)
+        )
+      )
+      .limit(1)
+      .all()[0];
+
+    if (!customer) {
+      throw new NotFoundError("الزبون غير موجود.");
+    }
+
+    // 2. التحقق من المنتج
+    const product = tx
+      .select()
+      .from(products)
+      .where(
+        and(
+          eq(products.id, input.productId),
+          eq(products.storeId, session.storeId),
+          isNull(products.deletedAt)
+        )
+      )
+      .limit(1)
+      .all()[0];
+
+    if (!product) {
+      throw new NotFoundError("المنتج غير موجود.");
+    }
+
+    // 3. قراءة المحل (للـ snapshots)
+    const store = tx
+      .select()
+      .from(stores)
+      .where(eq(stores.id, session.storeId))
+      .limit(1)
+      .all()[0];
+
+    // 4. تحليل تاريخ البداية
+    const ddebutDate = fromIso(input.ddebut);
+    const year = ddebutDate.getFullYear();
+
+    // 5. إيجاد أو إنشاء عقد للزبون في هذه السنة
+    let contract = tx
+      .select()
+      .from(contracts)
+      .where(
+        and(
+          eq(contracts.storeId, session.storeId),
+          eq(contracts.customerId, input.customerId),
+          eq(contracts.year, year),
+          eq(contracts.status, "active"),
+          isNull(contracts.deletedAt)
+        )
+      )
+      .limit(1)
+      .all()[0];
+
+    if (!contract) {
+      // إنشاء عقد جديد — خذ تسلسل جديد
+      const contractUuid = generateUuid();
+
+      // قراءة أو إنشاء reference_sequences
+      let refSeq = tx
+        .select()
+        .from(referenceSequences)
+        .where(
+          and(
+            eq(referenceSequences.storeId, session.storeId),
+            eq(referenceSequences.year, year)
+          )
+        )
+        .limit(1)
+        .all()[0];
+
+      if (!refSeq) {
+        refSeq = tx
+          .insert(referenceSequences)
+          .values({
+            storeId: session.storeId,
+            year,
+            nextSequence: 1,
+          })
+          .returning().get();
+      }
+
+      const sequence = refSeq.nextSequence;
+      tx.update(referenceSequences)
+        .set({ nextSequence: sequence + 1 })
+        .where(eq(referenceSequences.id, refSeq.id))
+        .run();
+
+      contract = tx
+        .insert(contracts)
+        .values({
+          uuid: contractUuid,
+          storeId: session.storeId,
+          customerId: input.customerId,
+          year,
+          sequence,
+          status: "active",
+          notes: input.notes ?? null,
+          deviceId: session.deviceId ?? null,
+        })
+        .returning().get();
+
+      logChange({
+        tx,
+        uuid: contractUuid,
+        tableName: "contracts",
+        operation: "insert",
+        data: contract,
+        session,
+      });
+    }
+
+    // 6. حساب اللاحقة (suffix) للبند الجديد
+    const existingItems = tx
+      .select()
+      .from(contractItems)
+      .where(
+        and(
+          eq(contractItems.contractId, contract.id),
+          eq(contractItems.storeId, session.storeId),
+          isNull(contractItems.deletedAt)
+        )
+      )
+      .all();
+
+    const suffix = existingItems.length + 1;
+
+    // 7. توليد المرجع: FP + YY + NNNN + suffix
+    const yy = String(year).slice(-2);
+    const seqStr = String(contract.sequence).padStart(4, "0");
+    const reference = `FP${yy}${seqStr}${suffix}`;
+
+    // التحقق من عدم تكرار المرجع
+    const dupRef = tx
+      .select()
+      .from(contractItems)
+      .where(
+        and(
+          eq(contractItems.storeId, session.storeId),
+          eq(contractItems.reference, reference)
+        )
+      )
+      .limit(1)
+      .all();
+
+    if (dupRef.length > 0) {
+      throw new BusinessRuleError(
+        `المرجع ${reference} موجود بالفعل. تأكد من تسلسل المراجع.`
+      );
+    }
+
+    // 8. حساب DFin
+    const dfin = computeDFin(ddebutDate, input.nbrEcheance, input.jourPrel as 10 | 30);
+
+    // 9. إنشاء البند
+    const itemUuid = generateUuid();
+    const item = tx
+      .insert(contractItems)
+      .values({
+        uuid: itemUuid,
+        storeId: session.storeId,
+        contractId: contract.id,
+        productId: input.productId,
+        productNameSnapshot: product.name,
+        productCostPriceSnapshot: product.costPrice ?? null,
+        sellingPrice: input.sellingPrice,
+        amount: input.amount,
+        nbrEcheance: input.nbrEcheance,
+        jourPrel: input.jourPrel as 10 | 30,
+        ddebut: toIso(ddebutDate),
+        dfin,
+        reference,
+        suffix,
+        status: "active",
+        deviceId: session.deviceId ?? null,
+      })
+      .returning().get();
+
+    logChange({
+      tx,
+      uuid: itemUuid,
+      tableName: "contract_items",
+      operation: "insert",
+      data: item,
+      session,
+    });
+
+    // 10. توليد الأقساط (N قسط)
+    const dueDates = generateDueDates(
+      ddebutDate,
+      input.nbrEcheance,
+      input.jourPrel as 10 | 30
+    );
+
+    // Snapshots للأقساط
+    const customerNameSnapshot = `${customer.lastName} ${customer.firstName}`;
+    const customerCcpSnapshot = customer.ccp;
+    const customerCcpKeySnapshot = customer.ccpKey;
+
+    for (let i = 0; i < dueDates.length; i++) {
+      const dueDate = dueDates[i];
+      const { month, year: dueYear } = getMonthYear(dueDate);
+      const instUuid = generateUuid();
+
+      const inst = tx
+        .insert(installments)
+        .values({
+          uuid: instUuid,
+          storeId: session.storeId,
+          contractItemId: item.id,
+          contractId: contract.id,
+          customerId: input.customerId,
+          customerCcpSnapshot,
+          customerCcpKeySnapshot,
+          customerNameSnapshot,
+          amount: input.amount,
+          reference,
+          jourPrel: input.jourPrel as 10 | 30,
+          sortOrder: i + 1,
+          dueDate: toIso(dueDate),
+          dueMonth: month,
+          dueYear: dueYear,
+          status: "pending",
+          deviceId: session.deviceId ?? null,
+        })
+        .returning().get();
+
+      logChange({
+        tx,
+        uuid: instUuid,
+        tableName: "installments",
+        operation: "insert",
+        data: inst,
+        session,
+      });
+    }
+
+    return item;
+  });
+}
+
+// ============================================================
+// getByCustomer — كل عقود زبون
+// ============================================================
+
+export async function getContractsByCustomer(
+  customerId: number,
+  session: Session
+) {
+  const db = getDb();
+  return db
+    .select()
+    .from(contracts)
+    .where(
+      and(
+        eq(contracts.storeId, session.storeId),
+        eq(contracts.customerId, customerId),
+        isNull(contracts.deletedAt)
+      )
+    )
+    .orderBy(contracts.year)
+    .all();
+}
+
+// ============================================================
+// getContractById
+// ============================================================
+
+export async function getContractById(id: number, session: Session) {
+  const db = getDb();
+  const contract = db
+    .select()
+    .from(contracts)
+    .where(
+      and(
+        eq(contracts.id, id),
+        eq(contracts.storeId, session.storeId),
+        isNull(contracts.deletedAt)
+      )
+    )
+    .limit(1)
+    .all()[0];
+
+  if (!contract) {
+    throw new NotFoundError("العقد غير موجود.");
+  }
+
+  return contract;
+}
+
+// ============================================================
+// getItemsByContract — بنود عقد
+// ============================================================
+
+export async function getItemsByContract(
+  contractId: number,
+  session: Session
+) {
+  const db = getDb();
+  return db
+    .select()
+    .from(contractItems)
+    .where(
+      and(
+        eq(contractItems.storeId, session.storeId),
+        eq(contractItems.contractId, contractId),
+        isNull(contractItems.deletedAt)
+      )
+    )
+    .orderBy(contractItems.suffix)
+    .all();
+}
+
+// ============================================================
+// deleteContractItem (soft) — حذف بند مع أقساطه (cascade)
+// ============================================================
+
+export async function deleteContractItem(
+  id: number,
+  session: Session
+): Promise<{ success: true }> {
+  const db = getDb();
+  const existing = db
+    .select()
+    .from(contractItems)
+    .where(
+      and(
+        eq(contractItems.id, id),
+        eq(contractItems.storeId, session.storeId),
+        isNull(contractItems.deletedAt)
+      )
+    )
+    .limit(1)
+    .all()[0];
+
+  if (!existing) {
+    throw new NotFoundError("البند غير موجود.");
+  }
+
+  db.update(contractItems)
+    .set({
+      deletedAt: new Date().toISOString(),
+      status: "cancelled",
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(contractItems.id, id))
+    .run();
+
+  // الأقساط تُحذف بـ cascade (hard delete من schema)
+  logChange({
+    tx: db,
+    uuid: existing.uuid,
+    tableName: "contract_items",
+    operation: "delete",
+    data: null,
+    session,
+  });
+
+  return { success: true };
+}
+

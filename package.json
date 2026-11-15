@@ -1,0 +1,119 @@
+{
+  "name": "yasfacilite",
+  "version": "1.0.0",
+  "description": "YasFacilite — نظام تسيير الاقتطاعات CCP لمحلات التقسيط",
+  "author": "YasCode Solutions",
+  "main": "dist-electron/frontend/electron/main.js",
+  "scripts": {
+    "postinstall": "electron-rebuild -f -w better-sqlite3,bcrypt",
+    "predev": "electron-rebuild -f -w better-sqlite3,bcrypt",
+    "dev:renderer": "vite --host 0.0.0.0",
+    "dev:electron": "tsc -p tsconfig.electron.json --watch",
+    "dev": "concurrently -k -n RENDERER,ELECTRON,APP \"npm:dev:renderer\" \"npm:dev:electron\" \"npm run dev:launch\"",
+    "dev:launch": "wait-on tcp:5173 dist-electron/frontend/electron/main.js && cross-env NODE_ENV=development electron .",
+    "build:renderer": "vite build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "predist": "npm run build:renderer && npm run build:electron",
+    "dist:win": "npm run build:renderer && npm run build:electron && electron-builder --win --x64",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx scripts/migrate.ts",
+     "db:seed":        "node scripts/seed-electron.js",
+    "db:seed:retour": "node scripts/seed-electron.js seed-retour.ts",
+    "db:seed:reset":  "cross-env SEED_RESET=1 node scripts/seed-electron.js",
+    "pretest:unit": "electron-rebuild -f -w better-sqlite3,bcrypt --force-node-version",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.electron.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "clean:change-log": "tsx scripts/cleanup-change-log.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.0",
+    "@hookform/resolvers": "^3.9.0",
+    "@noble/ed25519": "^2.0.0",
+    "bcrypt": "^5.1.1",
+    "better-sqlite3": "^11.3.0",
+    "date-fns": "^3.6.0",
+    "drizzle-orm": "^0.33.0",
+    "electron-updater": "^6.3.9",
+    "exceljs": "^4.4.0",
+    "hono": "^4.13.0",
+    "i18next": "^23.14.0",
+    "lucide-react": "^0.439.0",
+    "node-machine-id": "^1.1.12",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-hook-form": "^7.53.0",
+    "react-hot-toast": "^2.6.0",
+    "react-i18next": "^15.0.1",
+    "react-router-dom": "^6.26.0",
+    "zod": "^3.23.8",
+    "zustand": "^4.5.5"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^3.6.1",
+    "@playwright/test": "^1.47.0",
+    "@types/bcrypt": "^5.0.2",
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^20.19.0",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^8.2.2",
+    "cross-env": "^7.0.3",
+    "drizzle-kit": "^0.24.2",
+    "electron": "^32.3.3",
+    "electron-builder": "^24.13.3",
+    "tailwindcss": "^3.4.10",
+    "tsx": "^4.23.15",
+    "typescript": "^5.5.4",
+    "vite": "^5.4.2",
+    "vitest": "^2.0.5",
+    "wait-on": "^7.2.0"
+  },
+  "build": {
+    "appId": "com.yascode.YasFacilite",
+    "productName": "YasFacilite",
+    "copyright": "Copyright © 2026 YasCode Solutions",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/better-sqlite3/**",
+      "node_modules/bcrypt/**",
+      "drizzle/migrations/**"
+    ],
+    "files": [
+      "dist-electron/**",
+      "dist/**",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "drizzle/migrations",
+        "to": "drizzle/migrations"
+      },
+      {
+        "from": "data",
+        "to": "data"
+      }
+    ],
+    "directories": {
+      "output": "dist-installer"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "publisherName": "YasCode Solutions"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "YasFacilite"
+    },
+    "publish": {
+      "provider": "generic",
+      "url": "https://updates.yascode.com/yasfacilite/"
+    }
+  }
+}

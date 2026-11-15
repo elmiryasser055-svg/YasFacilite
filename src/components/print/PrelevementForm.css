@@ -1,0 +1,139 @@
+/* frontend/src/components/print/PrelevementForm.css
+ * YasFacilite — DEMANDE DE PRELEVEMENT SUR COMPTE CCP (A4 landscape).
+ * مطابق لـ EtatDemandePrelev1.rtf: خط Trebuchet MS، لون #2d2d2d، نصفان (297mm = 2 × 148.5mm).
+ * التخطيط بـ flow/grid (وليس مواضع مطلقة) حتى لا يتزحزح شيء عند الطباعة.
+ */
+
+/* ---------- الصفحة ---------- */
+.pf-page {
+  width: 297mm;
+  height: 209mm; /* أقل بقليل من 210mm حتى لا تُنتج صفحة فارغة ثانية */
+  box-sizing: border-box;
+  padding-top: 3mm;
+  display: grid;
+  grid-template-columns: 148.5mm 148.5mm;
+  background: #fff;
+  color: #2d2d2d;
+  font-family: "Trebuchet MS", Arial, Helvetica, sans-serif;
+  font-size: 10pt;
+  line-height: 4.8mm;
+  direction: ltr;
+  text-align: left;
+  overflow: hidden;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.pf-page *,
+.pf-page *::before,
+.pf-page *::after {
+  box-sizing: border-box;
+}
+
+.pf-col {
+  min-width: 0;
+  padding: 0 8mm 0 7mm;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- الشعار + العنوان ---------- */
+.pf-logo {
+  display: block;
+  width: 19mm;
+  height: auto;
+  margin: 0 0 0 -3mm;
+}
+.pf-title {
+  margin: 1mm 0 7mm 21.4mm;
+  text-align: center;
+  font-weight: 700;
+  font-size: 12pt;
+  line-height: 5.2mm;
+}
+
+/* ---------- صفوف الحقول ---------- */
+.pf-row {
+  display: grid;
+  grid-template-columns: 45.7mm 34.9mm 13.9mm 1fr;
+  align-items: end;
+  margin-bottom: 3mm;
+}
+.pf-row-single { margin-bottom: 2.2mm; }
+.pf-label { font-weight: 400; white-space: nowrap; }
+.pf-label span { display: block; }
+.pf-value { font-weight: 700; white-space: nowrap; }
+.pf-value-wide { grid-column: 2 / 5; }
+.pf-fois { margin-left: 2.5mm; }
+
+/* ---------- Fait à ---------- */
+.pf-fait {
+  margin: 0;
+  padding-left: 64.6mm;
+  white-space: nowrap;
+}
+
+/* ---------- النصف الأيسر: CADRE RESERVE AU CCP ---------- */
+.pf-cadre-title {
+  margin: 0 0 6mm 47.6mm;
+  white-space: nowrap;
+}
+.pf-accept {
+  display: flex;
+  margin: 0 0 7mm 13.8mm;
+  white-space: nowrap;
+}
+.pf-accept-oui { margin-left: 27.6mm; }
+.pf-accept-non { margin-left: 18mm; }
+.pf-motif { margin: 0 0 4mm 5.9mm; white-space: nowrap; }
+.pf-barrer { margin: 5mm 0 0 7mm; white-space: nowrap; }
+
+/* ---------- النصف الأيمن: النص القانوني ---------- */
+.pf-legal {
+  margin: 0 0 2.5mm;
+  line-height: 5.2mm;
+}
+.pf-legal-name { font-weight: 400; }
+.pf-cachet {
+  margin: 4mm 0 0 4.6mm;
+  font-weight: 700;
+}
+.pf-sign-fait { margin: 8mm 0 0; padding-left: 65.4mm; white-space: nowrap; }
+.pf-sign-client { margin: 5mm 0 0; padding-left: 96.2mm; white-space: nowrap; }
+
+/* ============================================================
+ * الطباعة
+ * النموذج يُطبع من نسخة داخل #pf-print-portal (تُلحق بـ <body>)،
+ * وكل ما عداها يُخفى — بدون الاعتماد على قواعد globals.css.
+ * ============================================================ */
+#pf-print-portal { display: none; }
+
+@page {
+  size: A4 landscape;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body > *:not(#pf-print-portal) {
+    display: none !important;
+  }
+  #pf-print-portal {
+    display: block !important;
+  }
+}
+
+/* ---------- المعاينة على الشاشة (مصغّرة، الطباعة تبقى 100%) ---------- */
+.pf-screen-preview {
+  overflow-x: auto;
+}
+.pf-screen-preview .pf-page {
+  zoom: 0.62;
+  box-shadow: 0 0 0 1px #d4d4d8;
+}
