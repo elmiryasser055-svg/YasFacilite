@@ -2,21 +2,22 @@
 // YasFacilite — صفحة تسجيل الدخول.
 // تستعمل: auth:login → تحفظ الجلسة في authStore → redirect لـ /dashboard.
 
-import { useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "react-hot-toast";
-import { Sparkles, User, KeyRound, Languages } from "lucide-react";
+import { User, KeyRound, Languages, Sun, Moon } from "lucide-react";
 
 import { ipcClient } from "../lib/ipcClient";
 import { useAuthStore } from "../store/authStore";
 import { useUiStore } from "../store/uiStore";
+import { useTheme } from "../hooks/useTheme";
 import { changeLanguage } from "../i18n";
 import { Button, Input, Label, FieldError, Card } from "../components/ui";
 import type { LoginInput } from "../types";
+import imageLogo from "../../public/assets/yasfacilite.png";
 
 const loginSchema = z.object({
   username: z.string().min(1),
@@ -30,6 +31,7 @@ export default function LoginPage() {
   const location = useLocation();
   const setSession = useAuthStore((s) => s.setSession);
   const language = useUiStore((s) => s.language);
+  const { theme, toggle: toggleTheme } = useTheme();
 
   // الوجهة بعد تسجيل الدخول (إن أتينا من redirect بسبب auth gate)
   const from =
@@ -74,13 +76,13 @@ export default function LoginPage() {
     >
       <div className="w-full max-w-md animate-fade-in-up">
         {/* شعار */}
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,var(--color-primary-600),var(--color-primary-700))] text-white shadow-[var(--shadow-md)]">
-            <Sparkles className="h-7 w-7" />
-          </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
-            {t("common.appName")}
-          </h1>
+        <div className="mb-6 flex flex-col items-center gap-3 text-center">
+          <img
+            src={imageLogo}
+            alt={t("common.appName")}
+            className="h-auto w-56 max-w-full select-none"
+            draggable={false}
+          />
           <p className="text-sm text-[var(--text-muted)]">
             {t("auth.welcomeBack")}
           </p>
@@ -123,8 +125,8 @@ export default function LoginPage() {
           </form>
         </Card>
 
-        {/* زر تبديل اللغة */}
-        <div className="mt-4 flex justify-center">
+        {/* تبديل اللغة + الثيم */}
+        <div className="mt-4 flex justify-center gap-2">
           <button
             type="button"
             onClick={toggleLang}
@@ -132,6 +134,23 @@ export default function LoginPage() {
           >
             <Languages className="h-4 w-4" />
             {language === "ar" ? "Français" : "العربية"}
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="yc-theme-toggle rounded-lg p-2"
+            aria-label={
+              theme === "dark" ? t("layout.lightMode") : t("layout.darkMode")
+            }
+            title={
+              theme === "dark" ? t("layout.lightMode") : t("layout.darkMode")
+            }
+          >
+            {theme === "dark" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
           </button>
         </div>
       </div>
