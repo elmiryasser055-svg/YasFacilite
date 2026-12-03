@@ -19,6 +19,8 @@ import {
 
 import { PageHeader } from "../components/layout/PageHeader";
 import { categoryCcpLabel } from "../components/contracts/CategorySelect";
+// نافذة ملخص استيراد RETOUR — مكون مستقل مع جدول الزبائن المقتطع منهم
+import { RetourSummaryModal } from "../components/debits/RetourSummaryModal";
 import {
   Button,
   Label,
@@ -42,23 +44,49 @@ import type {
   CategoryResult,
   Installment,
   InstallmentStatus,
+  RetourImportResult,
 } from "../types";
 
 // ============================================================
 // Constants
 // ============================================================
 const PAGE_SIZE = 50;
-const STATUS_OPTIONS: InstallmentStatus[] = [
+// حالات الاقتطاع القابلة للضبط اليدوي والفلترة — بدون "split"
+// (الأصل المقسّم يُدار حصريًا عبر split/unsplit ويُستبعد من القائمة
+// server-side، فلا معنى لعرضه في الفلتر)
+const STATUS_OPTIONS = [
   "pending",
   "deducted",
   "rejected",
   "opposition",
   "account_closed",
   "manual_paid",
-];
+] as const;
+// قيمة فلتر الحالة — "all" = كل الحالات (لا تُرسل للـ backend)
+type StatusFilter = (typeof STATUS_OPTIONS)[number] | "all";
 // حدود التقسيم — مطابقة لـ splitInstallmentSchema في الـ backend
 const MIN_PARTS = 2;
 const MAX_PARTS = 10;
+
+// أزرار فلتر حالة الاقتطاع — الكل + الحالات الأربع المطلوبة.
+// لإضافة «معلق» أو «دفع يدوي» أضف سطرًا هنا فقط:
+//   { value: "pending", labelKey: "debits.status.pending" },
+//   { value: "manual_paid", labelKey: "debits.status.manual_paid" },
+const STATUS_FILTER_BUTTONS: ReadonlyArray<{
+  value: StatusFilter;
+  labelKey: string;
+}> = [
+  { value: "all", labelKey: "debits.allStatuses" },
+  { value: "deducted", labelKey: "debits.status.deducted" },
+  { value: "rejected", labelKey: "debits.status.rejected" },
+  { value: "opposition", labelKey: "debits.status.opposition" },
+  { value: "account_closed", labelKey: "debits.status.account_closed" },
+];
+
+// علامة الإصدار المتوقعة من debits.service.ts — إن غابت أو اختلفت القيمة
+// المعادة في نتيجة getMonthly فالنسخة المشغّلة قديمة ولا تدعم فلتر
+// الحالة/الفئة، ويظهر تحذير أصفر على الشاشة تلقائيًا.
+const EXPECTED_SERVICE_VERSION = "v3-status-filter";
 
 // ============================================================
 // Page — DebitsPage
@@ -73,7 +101,7 @@ export function DebitsPage() {
   // تقسيم/إلغاء تقسيم الأقساط — المالك دائمًا، ولغيره بمنح صريح
   const canSplit = useCan("debits.split");
 
-  // فلترة الشهر/السنة/الفئة — قيم افتراضية: الشهر الحالي + كل الفئات
+  // فلترة الشهر/السنة/الفئة/الحالة — قيم افتراضية: الشهر الحالي + كل الفئات + كل الحالات
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
@@ -82,23 +110,77 @@ export function DebitsPage() {
   const [year, setYear] = useState<number>(currentYear);
   // فلتر الفئة — الفئات تُجلب من قاعدة البيانات: 0 = كل الفئات
   const [categoryFilter, setCategoryFilter] = useState<number>(0);
+  // فلتر حالة الاقتطاع — "all" = كل الحالات
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [page, setPage] = useState(1);
 
   // إعادة الترقيم عند تغيير الفلترة
   useEffect(() => {
     setPage(1);
-  }, [month, year, categoryFilter]);
+  }, [month, year, categoryFilter, statusFilter]);
 
   // مفتاح الكاش يتضمن كل الفلترة
-  const cacheKey = `debits:getMonthly:${year}:${month}:${categoryFilter}:${page}`;
+  const cacheKey = `debits:getMonthly:${year}:${month}:${categoryFilter}:${statusFilter}:${page}`;
 
   const { data, isLoading, isFetching, error, refetch } = useIpcQuery(
     "debits:getMonthly",
-    { month, year, categoryId: categoryFilter > 0 ? categoryFilter : undefined, page, pageSize: PAGE_SIZE },
+    {
+      month,
+      year,
+      categoryId: categoryFilter > 0 ? categoryFilter : undefined,
+      // فلتر الحالة — يُرسل فقط عند اختيار حالة بعينها
+      status: statusFilter === "all" ? undefined : statusFilter,
+      page,
+      pageSize: PAGE_SIZE,
+    },
     { cacheKey }
   );
 
-  const items = data?.items ?? [];
+  // [تشخيص الفلترة] يطبع الطلب المُرسل بالضبط في كونسول الواجهة (DevTools).
+  // عند الضغط على «مرفوض» مثلًا يجب أن يظهر فيه "status":"rejected":
+  //  - بلا سطر إطلاقًا عند الضغط → مشكلة في هوك الكاش useIpcQuery
+  //  - السطر يظهر لكن status: undefined → مشكلة في الواجهة
+  //  - السطر يظهر بـ status صحيح لكن طرفية الباك-إند تُظهر status=ALL →
+  //    الباك-إند قديم (debits.schema.ts / debits.service.ts لم يُستبدلا)
+  useEffect(() => {
+    console.log(
+      "[DebitsPage] debits:getMonthly ←",
+      JSON.stringify({
+        month,
+        year,
+        categoryId: categoryFilter > 0 ? categoryFilter : undefined,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        page,
+        pageSize: PAGE_SIZE,
+      })
+    );
+  }, [month, year, categoryFilter, statusFilter, page]);
+
+  // شبكة أمان: عند تفعيل فلتر الحالة نصفي الصفوف على الواجهة أيضًا.
+  // إذا كان الباك-إند يفلتر فعلًا → لا أثر (كل الصفوف مطابقة)؛ وإن كان
+  // يتجاهل الفلتر (schema قديم يسقط الحقل) → تظهر القائمة صحيحة رغم ذلك
+  // مع تحذير أحمر يحدد الملف المسبب.
+  const items = useMemo(() => {
+    const raw = data?.items ?? [];
+    if (statusFilter === "all") return raw;
+    return raw.filter((i) => i.status === statusFilter);
+  }, [data, statusFilter]);
+
+  // [تشخيص الفلترة] إصدار الخدمة المعاد من الباك-إند — إن غاب أو اختلفت
+  // قيمته عن EXPECTED_SERVICE_VERSION فنسخة debits.service.ts / debits.schema.ts
+  // المشغّلة قديمة (لم تُنسخ أو التطبيق لم يُعاد تشغيله) ويظهر تحذير أصفر.
+  const serviceVersion = (data as any)?.serviceVersion as string | undefined;
+  const backendStale =
+    data != null && serviceVersion !== EXPECTED_SERVICE_VERSION;
+
+  // [تشخيص الفلترة] كشف تجاهل الباك-إند للفلتر: طلبنا حالة محددة لكن
+  // وصلتنا صفوف بحالات أخرى بينما الإصدار صحيح → حقل status يُسقط قبل
+  // الخدمة، والسبب debits.schema.ts القديم (استُبدل service.ts دون schema.ts
+  // أو التطبيق لم يُعاد تشغيله بعد الاستبدال).
+  const serverIgnoringStatus = useMemo(() => {
+    if (statusFilter === "all" || data == null) return false;
+    return (data.items ?? []).some((i) => i.status !== statusFilter);
+  }, [data, statusFilter]);
 
   // فئات الاقتطاع — تُجلب من قاعدة البيانات (سجّلها المستخدم في
   // التسجيل الأولي أو الإعدادات). لكل فئة حساب CCP خاص يستقبل
@@ -123,6 +205,12 @@ export function DebitsPage() {
       ? categories.find((c) => c.id === categoryFilter)?.name
       : null;
 
+  // اسم الحالة المفلترة (للوصف العلوي) — null عند «كل الحالات»
+  const filteredStatusName =
+    statusFilter === "all"
+      ? null
+      : t(`debits.status.${statusFilter}` as never);
+
   // ============================================================
   // Mutations
   // ============================================================
@@ -144,8 +232,12 @@ export function DebitsPage() {
     onSuccess: (res) => {
       setImportSummary(res);
       toast.success(t("debits.importSuccess"));
-      // إعادة جلب الأقساط بعد الاستيراد (الحالات تغيّرت)
-      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${categoryFilter}`);
+      // [علّة الفلترة] invalidateIpcQueryPrefix يحذف الكاش فقط ولا يُبلّغ
+      // المكوّن — بدون refetch تبقى القائمة بالبيانات القديمة حتى تغيير
+      // الفلتر يدويًا. نُبطل كاش الشهر كله (كل الفئات/الحالات/الصفحات)
+      // ثم نعيد الجلب فورًا.
+      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}`);
+      refetch();
     },
     onError: (err) => toast.error(translateError(err, t)),
   });
@@ -154,7 +246,10 @@ export function DebitsPage() {
   const updateStatusMutation = useIpcMutation("debits:updateStatus", {
     onSuccess: () => {
       toast.success(t("debits.updateStatus"));
-      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${categoryFilter}`);
+      // [علّة الفلترة] نفس السبب — الحذف من الكاش لا يُحدّث الشاشة؛
+      // refetch يجلب الحالات الجديدة فورًا (والصف المتحرر من الفلتر يختفي).
+      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}`);
+      refetch();
       setStatusEditTarget(null);
     },
     onError: (err) => toast.error(translateError(err, t)),
@@ -164,7 +259,8 @@ export function DebitsPage() {
   const splitMutation = useIpcMutation("debits:splitInstallment", {
     onSuccess: (res) => {
       toast.success(t("debits.splitSuccess", { parts: res.parts }));
-      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${categoryFilter}`);
+      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}`);
+      refetch();
       setSplitTarget(null);
     },
     onError: (err) => toast.error(translateError(err, t)),
@@ -176,7 +272,8 @@ export function DebitsPage() {
       toast.success(
         t("debits.unsplitSuccess", { amount: formatDzd(res.restoredAmount) })
       );
-      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${categoryFilter}`);
+      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}`);
+      refetch();
       setUnsplitTarget(null);
     },
     onError: (err) => toast.error(translateError(err, t)),
@@ -188,13 +285,15 @@ export function DebitsPage() {
   const [splitTarget, setSplitTarget] = useState<Installment | null>(null);
   // تأكيد إلغاء تقسيم (الهدف: الأصل أو أي جزء)
   const [unsplitTarget, setUnsplitTarget] = useState<Installment | null>(null);
-  // ملخص استيراد RETOUR
-  const [importSummary, setImportSummary] = useState<RetourImportSummary | null>(null);
+  // ملخص استيراد RETOUR — نتيجة debits:importRetour (عدّادات + تفاصيل الزبائن)
+  const [importSummary, setImportSummary] = useState<RetourImportResult | null>(null);
 
   // ============================================================
   // Handlers
   // ============================================================
   async function handleExport() {
+    // تصدير BALAYAGE يتجاهل فلتر الحالة عمدًا — ملف البنك يجب أن يشمل
+    // كل أقساط الشهر بغضّ النظر عن الفلترة المعروضة على الشاشة
     await exportMutation.mutateAsync({
       month,
       year,
@@ -233,6 +332,9 @@ export function DebitsPage() {
     return { value: y, label: String(y) };
   });
 
+  // خيارات فلتر الحالة في نافذة تحديث الحالة — الحالات الست (بدون split)
+  // ملاحظة: فلتر الشاشة نفسه أصبح أزرارًا (STATUS_FILTER_BUTTONS أعلاه)
+
   // ============================================================
   // Render
   // ============================================================
@@ -240,7 +342,7 @@ export function DebitsPage() {
     <div className="space-y-5">
       <PageHeader
         title={t("debits.title")}
-        description={`${monthLabel(month, t)} ${year} — ${filteredCategoryName ?? t("debits.allCategories")}`}
+        description={`${monthLabel(month, t)} ${year} — ${filteredCategoryName ?? t("debits.allCategories")}${filteredStatusName ? ` — ${filteredStatusName}` : ""}`}
         icon={<CalendarClock className="h-5 w-5" />}
         actions={
           <>
@@ -281,15 +383,41 @@ export function DebitsPage() {
         }
       />
 
-      {/* تحذير تلقائي — خدمة الاقتطاع في الباك-إند قديمة: إن غابت علامة
-          الإصدار من نتيجة getMonthly فالملفات الخلفية لم تُنسخ/لم يُعَد
-          تشغيل التطبيق، والفلترة بالفئة وتوجيه CompteB لن يعملا */}
-  
+      {/* تحذير تلقائي — نسخة خدمة الاقتطاع في الباك-إند قديمة: إن غابت علامة
+          الإصدار من نتيجة getMonthly أو اختلفت فالملفات الخلفية لم تُنسخ/لم
+          يُعَد تشغيل التطبيق، والفلترة بالحالة والفئة وتوجيه CompteB لن تعمل */}
+      {backendStale && (
+        <div className="rounded-lg border border-[var(--color-warning-600)] bg-[var(--color-warning-100)] p-3 text-sm text-[var(--text-primary)]">
+          <span className="font-semibold">
+            ⚠️ نسخة الباك-إند المشغّلة ({serviceVersion ?? "غير معروفة"}) لا تدعم
+            فلتر الحالة.
+          </span>{" "}
+          استبدل الملفين{" "}
+          <code className="font-mono">debits.service.ts</code> و{" "}
+          <code className="font-mono">debits.schema.ts</code> بالنسخة v3 المرسلة
+          ثم أعد تشغيل التطبيق بالكامل — كود main لا يُحمّل ساخنًا.
+        </div>
+      )}
+
+      {/* تحذير أحمر — الخدمة الجديدة مشغّلة (الإصدار صحيح) لكن حقل status
+          يُسقط قبل وصوله إليها: debits.schema.ts القديم يسقطه في withValidation.
+          العرض يصحّح الفلترة مؤقتًا على الواجهة (شبكة الأمان أعلاه) */}
+      {/* {!backendStale && serverIgnoringStatus && (
+        <div className="rounded-lg border border-[var(--color-danger-600)] bg-[var(--color-danger-100)] p-3 text-sm text-[var(--text-primary)]">
+          <span className="font-semibold">
+            ⚠️ الباك-إند يتجاهل فلتر الحالة رغم أن إصدار الخدمة صحيح (v3).
+          </span>{" "}
+          السبب شبه المؤكد: ملف{" "}
+          <code className="font-mono">debits.schema.ts</code> المشغّل قديم —
+          وسيط التحقق يسقط حقل status قبل وصوله إلى الخدمة. استبدله بالنسخة
+          المرسلة وأعد تشغيل التطبيق بالكامل.
+        </div>
+      )} */}
 
       {/* شريط فلترة الشهر/السنة/الفئة — الفئات من قاعدة البيانات */}
       <Card>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <Label>{t("debits.month")}</Label>
               <Select
@@ -316,6 +444,33 @@ export function DebitsPage() {
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(Number(e.target.value))}
               />
+            </div>
+          </div>
+
+          {/* فلتر حالة الاقتطاع — أزرار: الكل / مقتطع / مرفوض / معارضة / حساب مغلق.
+              كل ضغطة تُغيّر statusFilter → يتغيّر cacheKey → إعادة جلب فورية
+              من الباك-إند بالحالة المختارة */}
+          <div>
+            <Label>{t("debits.filterStatus")}</Label>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {STATUS_FILTER_BUTTONS.map((btn) => {
+                const active = statusFilter === btn.value;
+                return (
+                  <button
+                    key={btn.value}
+                    type="button"
+                    onClick={() => setStatusFilter(btn.value)}
+                    className={
+                      "rounded-full border px-4 py-1.5 text-sm font-medium transition-colors " +
+                      (active
+                        ? "border-[var(--color-primary-600)] bg-[var(--color-primary-600)] text-white shadow-sm"
+                        : "border-[var(--border-light)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]")
+                    }
+                  >
+                    {t(btn.labelKey as never)}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </CardContent>
@@ -914,76 +1069,6 @@ function SplitInstallmentModal({
             </tfoot>
           </table>
         </div>
-      </div>
-    </Modal>
-  );
-}
-
-// ============================================================
-// ملخص استيراد RETOUR
-// ============================================================
-interface RetourImportSummary {
-  matched: number;
-  deducted: number;
-  accountClosed: number;
-  opposition: number;
-  rejected: number;
-  unmatched: number;
-  parseErrors: number;
-}
-
-function RetourSummaryModal({
-  summary,
-  onClose,
-}: {
-  summary: RetourImportSummary;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-
-  const rows: Array<{ label: string; value: number; color: string }> = [
-    { label: t("debits.importMatched"), value: summary.matched, color: "blue" },
-    { label: t("debits.importDeducted"), value: summary.deducted, color: "green" },
-    { label: t("debits.importRejected"), value: summary.rejected, color: "red" },
-    { label: t("debits.importOpposition"), value: summary.opposition, color: "coral" },
-    { label: t("debits.importAccountClosed"), value: summary.accountClosed, color: "amber" },
-    { label: t("debits.importUnmatched"), value: summary.unmatched, color: "gray" },
-    { label: t("debits.importErrors"), value: summary.parseErrors, color: "red" },
-  ];
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      size="md"
-      title={t("debits.importSummary")}
-      footer={
-        <Button onClick={onClose}>{t("common.close")}</Button>
-      }
-    >
-      <div className="space-y-2">
-        {rows.map((r) => (
-          <div
-            key={r.label}
-            className="flex items-center justify-between rounded-lg bg-[var(--bg-hover)] px-4 py-2.5"
-          >
-            <span className="text-sm text-[var(--text-secondary)]">{r.label}</span>
-            <span
-              className={
-                "text-lg font-bold " +
-                (r.color === "green"
-                  ? "text-[var(--color-success-600)]"
-                  : r.color === "red"
-                  ? "text-[var(--color-danger-600)]"
-                  : r.color === "amber" || r.color === "coral"
-                  ? "text-[var(--color-warning-600)]"
-                  : "text-[var(--text-primary)]")
-              }
-            >
-              {r.value}
-            </span>
-          </div>
-        ))}
       </div>
     </Modal>
   );

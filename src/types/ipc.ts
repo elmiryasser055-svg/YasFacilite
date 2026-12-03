@@ -4,6 +4,7 @@ import type {
   Paginated,
   LicenseStatus,
   RetourImportResult,
+  InstallmentStatus,
 } from "./enums";
 import type {
   Store,
@@ -242,6 +243,7 @@ export interface GetMonthlyDebitsInput {
   year: number;
   categoryId?: number; // فلتر الفئة — اختياري؛ بدون الفلتر = كل الفئات
   page?: number;
+  status?: InstallmentStatus,
   pageSize?: number;
 }
 export interface ExportBalayageInput {

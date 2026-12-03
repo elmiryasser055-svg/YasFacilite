@@ -304,6 +304,11 @@ export const fr = {
     importAccountClosed: "Comptes clôturés",
     importUnmatched: "Sans correspondance",
     importErrors: "Erreurs d'analyse",
+    importDeductedTitle: "Clients débités",
+    importDeductedTotal: "Total débité",
+    importNoDeducted: "Aucun client débité dans ce fichier",
+    importFollowupTitle: "Cas à suivre — rejet / opposition / compte clôturé",
+    importDetailsUnavailable: "Détails indisponibles — copiez le nouveau debits.service.ts, redémarrez l'application puis relancez l'import",
     selectRetourFile: "Choisir un fichier RETOUR (txt)",
     status: {
       pending: "En attente",
@@ -460,7 +465,6 @@ export const fr = {
     // ── Compte (utilisateur actuel) — onglet Compte ──
     account: "Compte",
     storeAccount: "Magasin et compte",
-    // @ts-ignore
     account: {
       profileTitle: "Profil utilisateur",
       passwordTitle: "Changer le mot de passe",

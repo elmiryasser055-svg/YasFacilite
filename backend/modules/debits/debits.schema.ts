@@ -9,6 +9,19 @@ export const getMonthlyDebitsSchema = z.object({
   // الواجهة عبر categories:list. بدون الفلتر = كل الفئات معًا
   // (لا فلترة باليوم 10/30).
   categoryId: z.number().int().positive().optional(),
+  // فلتر حالة الاقتطاع — اختياري: بدون الفلتر = كل الحالات.
+  // "split" غير مقبول عمدًا — الأصل المقسّم يُستبعد دائمًا من القائمة
+  // في الخدمة (ne status split)، والأجزاء تظهر بحالاتها الفعلية.
+  status: z
+    .enum([
+      "pending",
+      "deducted",
+      "rejected",
+      "opposition",
+      "account_closed",
+      "manual_paid",
+    ])
+    .optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(200).default(50),
 });

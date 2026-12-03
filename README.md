@@ -362,6 +362,8 @@ YasFacilite
 │  │  ├─ contracts
 │  │  │  ├─ CategorySelect.tsx
 │  │  │  └─ CreateContractItemModal.tsx
+│  │  ├─ debits
+│  │  │  └─ RetourSummaryModal.tsx
 │  │  ├─ gates
 │  │  │  ├─ AuthGate.tsx
 │  │  │  ├─ LicenseGate.tsx
@@ -378,6 +380,8 @@ YasFacilite
 │  │  │  └─ PrelevementPrintModal.tsx
 │  │  ├─ reports
 │  │  │  └─ collectionSections.tsx
+│  │  ├─ setup
+│  │  │  └─ CategoriesSetupStep.tsx
 │  │  └─ ui
 │  │     ├─ Badge.tsx
 │  │     ├─ Button.tsx
@@ -451,131 +455,6 @@ YasFacilite
 ├─ tailwind.config.js
 ├─ tsconfig.electron.json
 ├─ tsconfig.json
-├─ vite.config.mts
-└─ yasser
-   ├─ Newf10
-   │  ├─ AchatsLST.fic
-   │  ├─ AchatsLST.ndx
-   │  ├─ ArticlesLST.fic
-   │  ├─ ArticlesLST.ndx
-   │  ├─ ClientsLST.fic
-   │  ├─ ClientsLST.ndx
-   │  ├─ FamAnnee.fic
-   │  ├─ FamAnnee.ndx
-   │  ├─ FamEtatCli.fic
-   │  ├─ FamEtatCli.ndx
-   │  ├─ FamWApc.FIC
-   │  ├─ FamWApc.ndx
-   │  ├─ FamWWilaya.FIC
-   │  ├─ FamWWilaya.ndx
-   │  ├─ LigneAchat.fic
-   │  ├─ LigneAchat.ndx
-   │  ├─ OrganismeLST.fic
-   │  ├─ OrganismeLST.ndx
-   │  ├─ ParamCnnx.fic
-   │  ├─ ParamCnnx.ndx
-   │  ├─ ParamServeur.FIC
-   │  ├─ ParamServeur.ndx
-   │  ├─ ReglementLST.fic
-   │  ├─ ReglementLST.ndx
-   │  ├─ Regularisation.fic
-   │  ├─ Regularisation.ndx
-   │  ├─ Societe.FIC
-   │  ├─ Societe.mmo
-   │  ├─ Societe.ndx
-   │  ├─ TextLIG.fic
-   │  ├─ TextLIG.ndx
-   │  ├─ TextLST.fic
-   │  ├─ TextLST.mmo
-   │  ├─ TextLST.ndx
-   │  ├─ TxFacilite.fic
-   │  ├─ TxFacilite.ndx
-   │  ├─ Utilisateurs.FIC
-   │  └─ Utilisateurs.ndx
-   ├─ Newf10.rar
-   ├─ Newf101
-   │  ├─ AchatsLST.fic
-   │  ├─ AchatsLST.ndx
-   │  ├─ ArticlesLST.fic
-   │  ├─ ArticlesLST.ndx
-   │  ├─ ClientsLST.fic
-   │  ├─ ClientsLST.ndx
-   │  ├─ FamAnnee.fic
-   │  ├─ FamAnnee.ndx
-   │  ├─ FamEtatCli.fic
-   │  ├─ FamEtatCli.ndx
-   │  ├─ FamWApc.FIC
-   │  ├─ FamWApc.ndx
-   │  ├─ FamWWilaya.FIC
-   │  ├─ FamWWilaya.ndx
-   │  ├─ LigneAchat.fic
-   │  ├─ LigneAchat.ndx
-   │  ├─ OrganismeLST.fic
-   │  ├─ OrganismeLST.ndx
-   │  ├─ ParamCnnx.fic
-   │  ├─ ParamCnnx.ndx
-   │  ├─ ParamServeur.FIC
-   │  ├─ ParamServeur.ndx
-   │  ├─ ReglementLST.fic
-   │  ├─ ReglementLST.ndx
-   │  ├─ Regularisation.fic
-   │  ├─ Regularisation.ndx
-   │  ├─ Societe.FIC
-   │  ├─ Societe.mmo
-   │  ├─ Societe.ndx
-   │  ├─ TextLIG.fic
-   │  ├─ TextLIG.ndx
-   │  ├─ TextLST.fic
-   │  ├─ TextLST.mmo
-   │  ├─ TextLST.ndx
-   │  ├─ TxFacilite.fic
-   │  ├─ TxFacilite.ndx
-   │  ├─ Utilisateurs.FIC
-   │  └─ Utilisateurs.ndx
-   ├─ Newf22
-   │  ├─ AchatsLST.fic
-   │  ├─ AchatsLST.ndx
-   │  ├─ ArticlesLST.fic
-   │  ├─ ArticlesLST.ndx
-   │  ├─ ClientsLST.fic
-   │  ├─ ClientsLST.ndx
-   │  ├─ FamAnnee.fic
-   │  ├─ FamAnnee.ndx
-   │  ├─ FamEtatCli.fic
-   │  ├─ FamEtatCli.ndx
-   │  ├─ FamWApc.FIC
-   │  ├─ FamWApc.ndx
-   │  ├─ FamWWilaya.FIC
-   │  ├─ FamWWilaya.ndx
-   │  ├─ LigneAchat.fic
-   │  ├─ LigneAchat.ndx
-   │  ├─ OrganismeLST.fic
-   │  ├─ OrganismeLST.ndx
-   │  ├─ ParamCnnx.fic
-   │  ├─ ParamCnnx.ndx
-   │  ├─ ParamLocal.FIC
-   │  ├─ ParamLocal.ndx
-   │  ├─ ParamServeur.FIC
-   │  ├─ ParamServeur.ndx
-   │  ├─ ReglementLST.fic
-   │  ├─ ReglementLST.ndx
-   │  ├─ Regularisation.fic
-   │  ├─ Regularisation.ndx
-   │  ├─ Societe.FIC
-   │  ├─ Societe.mmo
-   │  ├─ Societe.ndx
-   │  ├─ TextLIG.fic
-   │  ├─ TextLIG.ndx
-   │  ├─ TextLST.fic
-   │  ├─ TextLST.mmo
-   │  ├─ TextLST.ndx
-   │  ├─ TxFacilite.fic
-   │  ├─ TxFacilite.ndx
-   │  ├─ Utilisateurs.FIC
-   │  └─ Utilisateurs.ndx
-   ├─ Newf22.rar
-   ├─ NewFacilite 20220901.rar
-   ├─ REUSLT 10.rar
-   └─ REUSLT 22.rar
+└─ vite.config.mts
 
 ```

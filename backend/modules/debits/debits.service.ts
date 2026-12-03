@@ -28,14 +28,15 @@ import type {
 // علامة إصدار هذه الخدمة — تُعاد مع نتيجة getMonthly وتُطبع في السجل.
 // الواجهة تعرض تحذيرًا تلقائيًا إن غابت أو اختلفت القيمة (نسخة
 // debits.service.ts قديمة لم تُنسخ إلى المشروع) لأن الفلترة بالفئة
-// وتوجيه CompteB لحساب الفئة لن يعملا.
-const DEBITS_SERVICE_VERSION = "v2-category-routing";
+// والفلترة بالحالة وتوجيه CompteB لحساب الفئة لن تعمل.
+const DEBITS_SERVICE_VERSION = "v3-status-filter";
 
 // ============================================================
 // getMonthly — شاشة اقتطاعات الشهر
 // ============================================================
 // الفلترة: store + الشهر/السنة (+ الفئة اختياريًا عبر JOIN مع
-// contract_items.categoryId). الفئات تُسجل في قاعدة البيانات —
+// contract_items.categoryId) (+ حالة الاقتطاع اختياريًا على
+// installments.status). الفئات تُسجل في قاعدة البيانات —
 // لا فلترة باليوم (10/30): كل أقساط الشهر تظهر افتراضيًا.
 // [تقسيم الاقتطاع] نستبعد الأصول المقسّمة (status="split") —
 // أجزاؤها تظهر مكانها كسطور مستقلة. الأصل نفسه يبقى في قاعدة
@@ -63,6 +64,12 @@ export async function getMonthlyDebits(
   if (input.categoryId != null) {
     conditions.push(eq(contractItems.categoryId, input.categoryId));
   }
+  // فلتر حالة الاقتطاع — يُضاف فقط عند إرسال الفلتر. القيم المسموحة
+  // محددة في getMonthlyDebitsSchema ("split" غير مقبول — مستبعد
+  // دائمًا بالشرط ne أعلاه، فلا يمكن فلترته أصلًا).
+  if (input.status != null) {
+    conditions.push(eq(installments.status, input.status));
+  }
   const whereClause = and(...conditions);
 
   const [rows, totalResult] = await Promise.all([
@@ -87,12 +94,12 @@ export async function getMonthlyDebits(
   const total = totalResult[0]?.value ?? 0;
 
   // سجل تشخيصي (يظهر في الطرفية عند تشغيل التطبيق): يثبت أن نسخة الخدمة
-  // الجديدة تعمل ويعرض الفلتر المستلم وعدد النتائج. ظهور categoryId=ALL
-  // رغم اختيار فئة يعني أن الطلب لم يصل من الواجهة أو أن البنود محفوظة
-  // بدون فئة؛ وعدم ظهور السطر إطلاقًا يعني أن نسخة debits.service.ts
-  // لديك قديمة.
+  // الجديدة تعمل ويعرض الفلاتر المستلمة وعدد النتائج. ظهور categoryId=ALL
+  // رغم اختيار فئة أو status=ALL رغم اختيار حالة يعني أن الطلب لم يصل
+  // من الواجهة (أو أن البنود محفوظة بدون فئة)؛ وعدم ظهور السطر إطلاقًا
+  // يعني أن نسخة debits.service.ts لديك قديمة.
   console.log(
-    `[debits.service ${DEBITS_SERVICE_VERSION}] getMonthly month=${input.month}/${input.year} categoryId=${input.categoryId ?? "ALL"} → ${total} قسط`
+    `[debits.service ${DEBITS_SERVICE_VERSION}] getMonthly month=${input.month}/${input.year} categoryId=${input.categoryId ?? "ALL"} status=${input.status ?? "ALL"} → ${total} قسط`
   );
 
   return {
@@ -338,6 +345,21 @@ export async function importRetourFile(
     rejected: 0,
     unmatched: 0,
     parseErrors: 0,
+    // تفاصيل كل قسط مُحدَّث — تُعرض في نافذة ملخص الاستيراد
+    // (الزبائن المقتطع منهم + الحالات التي تحتاج متابعة).
+    customers: [] as Array<{
+      installmentId: number;
+      customerName: string;
+      customerCcp: string;
+      customerCcpKey: string;
+      amount: number;
+      dueDate: string;
+      reference: string;
+      status: "deducted" | "account_closed" | "opposition" | "rejected";
+      splitIndex?: number;
+      splitTotal?: number;
+      processedDate: string;
+    }>,
   };
 
   // نسخة احتياطية قبل الاستيراد
@@ -425,6 +447,21 @@ export async function importRetourFile(
       });
 
       result.matched++;
+      // بيانات القسط المُحدَّث للعرض التفصيلي في نافذة الملخص — من
+      // الـ snapshots المحفوظة على القسط (نفسها التي تعرضها القائمة).
+      result.customers.push({
+        installmentId: inst.id,
+        customerName: inst.customerNameSnapshot,
+        customerCcp: inst.customerCcpSnapshot,
+        customerCcpKey: inst.customerCcpKeySnapshot,
+        amount: inst.amount,
+        dueDate: inst.dueDate,
+        reference: inst.reference,
+        status: parsed.status,
+        splitIndex: inst.splitIndex ?? undefined,
+        splitTotal: inst.splitTotal ?? undefined,
+        processedDate: parsed.dateStr,
+      });
       switch (parsed.status) {
         case "deducted":
           result.deducted++;
@@ -460,46 +497,49 @@ interface ParsedRetourLine {
   year: number;
   dateStr: string;
   reference: string;
-  status:
-    | "deducted"
-    | "account_closed"
-    | "opposition"
-    | "rejected";
+  status: "deducted" | "account_closed" | "opposition" | "rejected";
 }
 
-function parseRetourLine(line: string): ParsedRetourLine | null {
-  // 🔧 إصلاح #2: الـ parser متسامح مع أطوال 81/82/83 حرفًا.
-  //
-  // القسم 7.5 من ProjectAnalysis.md حسم صراحةً أن RETOUR يحوي أسطرًا بأطوال
-  // 81 و 83 (إضافة للأساسي 82)، وأن الـ parser يجب أن يتعامل معها بالعرض
-  // الأقصى. قبل الإصلاح كان `if (line.length < 82) return null;` يرفض أسطر
-  // 81 حرفًا فتُحسب كـ parseErrors بدل معالجتها — يخالف القرار صراحةً.
-  //
-  // الحد الأدنى المطلوب لاستخراج كل الحقول الحرجة:
-  //   CCP [0:10] + Name [10:37] + Amount [37:51] + Date [51:61] = 61 حرفًا.
-  // Reference [71:82] اختياري — نأخذه من الموضع 71 حتى نهاية السطر.
-  if (line.length < 61) return null;
+// حرف الحالة في ملف RETOUR (الموضع 71 بالعدّ من الصفر)
+const RETOUR_STATUS_MAP: Record<string, ParsedRetourLine["status"]> = {
+  "0": "deducted",       // مقتطع
+  "1": "rejected",       // مرفوض بعد انتهاء فترة المسح
+  "2": "opposition",     // حساب في حالة معارضة
+  "5": "account_closed", // حساب مغلق
+};
+
+// ============================================================
+// parseRetourLine — تحليل سطر RETOUR بحسب الأعمدة الثابتة
+// ============================================================
+// البنية (بالعدّ من الصفر):
+//   [0:10]   CCP الزبون (10 أرقام)
+//   [10:37]  الاسم (27)
+//   [37:51]  المبلغ (14: 11 صحيح + نقطة + 2 عشري)
+//   [51:61]  تاريخ الاقتطاع dd/mm/yyyy (10)
+//   [61:71]  CCP المؤسسة (10) — غير مستخدم في المطابقة
+//   [71]     حالة الاقتطاع: 0 / 1 / 2 / 5
+//   [72:74]  عدد أيام المسح (2)
+//   [74:]    المرجع (حتى 20 حرفًا، متغيّر الطول)
+function parseRetourLine(rawLine: string): ParsedRetourLine | null {
+  const line = rawLine.replace(/\r$/, "");
+
+  // الحد الأدنى: حتى حرف الحالة ورقمي أيام المسح (74 حرفًا)
+  if (line.length < 74) return null;
 
   const ccp = line.substring(0, 10).trim();
-  const nameOrStatus = line.substring(10, 37).trim();
   const amountStr = line.substring(37, 51).trim();
   const dateStr = line.substring(51, 61).trim();
-  // Reference يبدأ عند الموضع 71. نأخذ حتى نهاية السطر (substring بلا حد أعلى)
-  // لقبول الأسطر بطول 81/82/83، ثم trim. Store CCP عند [61:71] غير مستخدم
-  // للمطابقة (اكتشاف حرج 1 في القسم 7.5: Store CCP في RETOUR قد يختلف عن
-  // ETAT BALAYAGE، فلا يعتمد عليه للمطابقة).
-  const reference = line.length > 71 ? line.substring(71).trim() : "";
+  const statusChar = line.charAt(71);
+  const reference = line.substring(74).trim();
 
-  // CCP يجب أن يكون 10 أرقام (المطابقة بالكومبو الثلاثي تعتمد عليه).
-  // يرفض الأسطر المشوّهة برفق (تُحسب كـ parseErrors في importRetourFile).
-  // العيّنة المحلّلة كلها تبدأ بـ 10 أرقام في [0:10]، فلا يُرفض أي سطر سليم.
+  // CCP: 10 أرقام
   if (!/^\d{10}$/.test(ccp)) return null;
 
+  // المبلغ
   const amount = parseFloat(amountStr);
   if (isNaN(amount)) return null;
 
-  // تحليل التاريخ dd/mm/yyyy. العيّنة المحلّلة فيها 17 سطرًا بتواريخ مشوّهة
-  // (`//2019`، `//2020`) — تُرفض هنا برفق وتُحسب كـ parseErrors.
+  // التاريخ dd/mm/yyyy
   const dateParts = dateStr.split("/");
   if (dateParts.length !== 3) return null;
 
@@ -508,34 +548,14 @@ function parseRetourLine(line: string): ParsedRetourLine | null {
   const year = parseInt(dateParts[2], 10);
 
   if (isNaN(day) || isNaN(month) || isNaN(year)) return null;
+  if (day < 1 || day > 31) return null;
   if (month < 1 || month > 12) return null;
 
-  // كشف الحالة من حقل الاسم [10:37].
-  // العيّنة المحلّلة فيها NORMAL (461) و COMPTE_CLOTURE (1) فقط، لكن نتعامل
-  // مع OPPOSITION و REJET أيضًا تحسبًا للسؤال المعلّق #13 (قد تظهر في ملفات
-  // RETOUR أخرى حسب الشهر أو في ملف منفصل).
-  const upper = nameOrStatus.toUpperCase();
-  let status: ParsedRetourLine["status"];
+  // الحالة: من الحرف في الموضع 71، وأي قيمة أخرى تُعدّ خطأ تحليل
+  const status = RETOUR_STATUS_MAP[statusChar];
+  if (!status) return null;
 
-  if (upper.includes("COMPTE") && upper.includes("CLOTURE")) {
-    status = "account_closed";
-  } else if (upper.includes("OPPOSITION")) {
-    status = "opposition";
-  } else if (upper.includes("REJET")) {
-    status = "rejected";
-  } else {
-    status = "deducted"; // اسم عادي = مقتطع بنجاح
-  }
-
-  return {
-    ccp,
-    amount,
-    month,
-    year,
-    dateStr,
-    reference,
-    status,
-  };
+  return { ccp, amount, month, year, dateStr, reference, status };
 }
 
 // ============================================================

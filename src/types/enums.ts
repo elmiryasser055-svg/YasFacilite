@@ -1,10 +1,3 @@
-// frontend/src/types/enums.ts
-// YasFacilite — جميع أنواع التعداد المستخرجة من db/schema.ts.
-// مرآة دقيقة للـ enums المعرّفة في Drizzle schema.
-
-// ============================================================
-// الأدوار
-// ============================================================
 export type Role = "owner" | "cashier";
 
 // ============================================================
@@ -111,6 +104,25 @@ export interface Paginated<T> {
 // ============================================================
 // نتيجة استيراد RETOUR
 // ============================================================
+
+// تفاصيل قسط واحد مُحدَّث أثناء الاستيراد — تُعرض في نافذة الملخص:
+// جدول «الزبائن الذين تم اقتطاع منهم» + جدول الحالات التي تحتاج متابعة.
+export interface RetourImportedCustomer {
+  installmentId: number;
+  customerName: string;
+  customerCcp: string;
+  customerCcpKey: string;
+  amount: number;
+  dueDate: string;
+  reference: string;
+  status: "deducted" | "account_closed" | "opposition" | "rejected";
+  // أجزاء القسط المقسّم — undefined للأقساط العادية
+  splitIndex?: number;
+  splitTotal?: number;
+  // تاريخ المعالجة من ملف RETOUR (dd/mm/yyyy)
+  processedDate: string;
+}
+
 export interface RetourImportResult {
   matched: number;
   deducted: number;
@@ -119,4 +131,6 @@ export interface RetourImportResult {
   rejected: number;
   unmatched: number;
   parseErrors: number;
+  // تفاصيل كل قسط مطابق ومُحدَّث — المقتطع منهم وحالات المتابعة معًا
+  customers: RetourImportedCustomer[];
 }

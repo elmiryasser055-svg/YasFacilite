@@ -307,6 +307,11 @@ export const ar = {
     importAccountClosed: "حساب مغلق",
     importUnmatched: "غير مطابق",
     importErrors: "أخطاء تحليل",
+    importDeductedTitle: "الزبائن الذين تم اقتطاع منهم",
+    importDeductedTotal: "إجمالي المقتطع",
+    importNoDeducted: "لم يُقتطع من أي زبون في هذا الملف",
+    importFollowupTitle: "حالات تحتاج متابعة — مرفوض / معارض / حساب مغلق",
+    importDetailsUnavailable: "تفاصيل الزبائن غير متوفرة — تأكد من نسخ debits.service.ts الجديد وإعادة تشغيل التطبيق ثم أعد الاستيراد",
     selectRetourFile: "اختر ملف RETOUR (txt)",
     status: {
       pending: "معلّق",
@@ -463,7 +468,6 @@ export const ar = {
     // ── الحساب (المستخدم الحالي) — تبويب الحساب ──
     account: "الحساب",
     storeAccount: "المتجر والحساب",
-    // @ts-ignore
     account: {
       profileTitle: "الملف الشخصي",
       passwordTitle: "تغيير كلمة المرور",
