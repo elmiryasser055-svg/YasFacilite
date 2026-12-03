@@ -1,3 +1,4 @@
+
 // frontend/src/lib/permissions.ts
 // YasFacilite — نسخة client-side من نظام الصلاحيات (مرآة لـ backend/lib/permissions.ts).
 // تُستعمل في الـ frontend لإخفاء/إظهار العناصر حسب صلاحية المستخدم الحالي.

@@ -1,5 +1,3 @@
-// frontend/src/hooks/index.ts
-// إعادة تصديار كل الـ hooks من نقطة واحدة.
 
 export { useIpcQuery, invalidateIpcQuery, invalidateAllIpcQueries, invalidateIpcQueryPrefix } from "./useIpcQuery";
 export type { UseIpcQueryOptions, UseIpcQueryResult } from "./useIpcQuery";
@@ -19,3 +17,9 @@ export {
 } from "./usePermission";
 
 export { useDebounce } from "./useDebounce";
+
+// —— Motion hooks —— //
+// useMotionConfig يجمع reduced + RTL + desktop في استدعاء واحد.
+// الـ hooks المفردة (usePrefersReducedMotion, useIsRTL, useIsDesktop)
+// تبقى في lib/animations.ts بجانب الـ variants التي تستعملها.
+export { useMotionConfig } from "./useMotionConfig";

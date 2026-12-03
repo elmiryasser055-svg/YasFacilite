@@ -1,4 +1,4 @@
-// backend/lib/db.ts
+
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -10,6 +10,10 @@ import { logger } from "./logger";
 
 let sqlite: Database.Database | null = null;
 let db: BetterSQLite3Database<typeof schema> | null = null;
+
+// 🔧 مجلد migrations من آخر استدعاء ناجح لـ initDatabase (الإقلاع عادة) —
+// تستخدمه reopenDatabase() لإعادة الفتح بنفس المسار الصحيح.
+let migrationsFolderPath: string | undefined;
 
 const MAX_BACKUPS = 5;
 
@@ -61,6 +65,11 @@ function pruneOldBackups(dbPath: string, keep: number = MAX_BACKUPS) {
 
 export function initDatabase(migrationsFolder?: string) {
   if (db) return db;
+  // 🔧 تذكّر مجلد الإقلاع — أي استدعاء لاحق بدون وسيط (مثل reopenDatabase)
+  // يستخدم نفس المجلد بدل المسار الافتراضي غير الصحيح في البناء النهائي.
+  if (migrationsFolder) {
+    migrationsFolderPath = migrationsFolder;
+  }
   const { DB_PATH } = getEnv();
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   const existedBefore = fs.existsSync(DB_PATH);
@@ -71,7 +80,7 @@ export function initDatabase(migrationsFolder?: string) {
   db = drizzle(sqlite, { schema });
 
   const folder =
-    migrationsFolder ?? path.join(__dirname, "../../drizzle/migrations");
+    migrationsFolderPath ?? path.join(__dirname, "../../drizzle/migrations");
 
   try {
     if (existedBefore && hasPendingMigrations(sqlite, folder)) {
@@ -88,6 +97,14 @@ export function initDatabase(migrationsFolder?: string) {
     throw err;
   }
   return db;
+}
+
+// 🔧 إعادة فتح القاعدة بعد closeDatabase() — بنفس مجلد migrations الذي
+// استُخدم عند الإقلاع (يُستخدم بعد استعادة نسخة احتياطية).
+// إن كانت النسخة المستعادة من schema أقدم، تُطبَّق التحديثات الناقصة
+// تلقائيًا هنا تمامًا كما تُطبَّق عند الإقلاع.
+export function reopenDatabase() {
+  return initDatabase(migrationsFolderPath);
 }
 
 export function getDb() {
@@ -111,4 +128,3 @@ export function closeDatabase() {
 export function resetDbForTests() {
   closeDatabase();
 }
-

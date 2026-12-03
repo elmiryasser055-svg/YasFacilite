@@ -1,8 +1,3 @@
-// frontend/src/components/gates/SetupGate.tsx
-// YasFacilite — بوابة الإعداد الأولي.
-// يتحقق: هل النظام مُهيّأ (يوجد مالك)؟
-//   - نعم: يمرر للأبناء.
-//   - لا: يعرض صفحة الإعداد (auth:setupInitial) بدل الأبناء.
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -11,12 +6,16 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "react-hot-toast";
-import { Sparkles, Store, User, KeyRound, Hash } from "lucide-react";
+import { Sparkles, Store, User, KeyRound, Hash, Layers } from "lucide-react";
 
 import { ipcClient } from "../../lib/ipcClient";
 import { useAuthStore } from "../../store/authStore";
 import { padCcp } from "../../lib/date";
 import { Button, Input, Label, FieldError, Card } from "../ui";
+import {
+  CategoriesSetupStep,
+  type SetupCategoryDraft,
+} from "../../../../src/components/setup/CategoriesSetupStep";
 
 // ============================================================
 // Schema — مطابق لـ setupInitialSchema في backend
@@ -45,6 +44,10 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
   const setInitialized = useAuthStore((s) => s.setInitialized);
   const isInitialized = useAuthStore((s) => s.isInitialized);
 
+  // فئات الاقتطاع المُدخلة في التسجيل الأولي (اختيارية) — تطابق
+  // SetupCategoryDraft في CategoriesSetupStep وحقل categories
+  // في setupInitialSchema (backend/modules/auth/auth.schema.ts)
+  const [categories, setCategories] = useState<SetupCategoryDraft[]>([]);
   const [checking, setChecking] = useState(true);
   const [setupComplete, setSetupComplete] = useState(false);
 
@@ -86,10 +89,33 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
   });
 
   const onSubmit = async (values: SetupFormValues) => {
+    // فئات الاقتطاع (اختيارية): الصفوف الفارغة كليًا تُتجاهل،
+    // والصف ناقص التعبئة يُرفض برسالة واضحة قبل الإرسال
+    // (التحقق النهائي في الـ backend — setupInitialSchema).
+    const filled = categories.filter(
+      (c) => c.name.trim() !== "" || c.ccpAccount.trim() !== ""
+    );
+    for (const c of filled) {
+      if (c.name.trim() === "") {
+        toast.error(t("settings.category.nameRequired"));
+        return;
+      }
+      if (!/^\d{10}$/.test(c.ccpAccount.trim())) {
+        toast.error(t("settings.category.ccpRequired"));
+        return;
+      }
+    }
+
     try {
       const payload = {
         ...values,
         storeCcp: padCcp(values.storeCcp),
+        // تُنشأ الفئات في قاعدة البيانات ضمن نفس عملية التسجيل
+        categories: filled.map((c) => ({
+          name: c.name.trim(),
+          ccpAccount: padCcp(c.ccpAccount.trim()),
+          ccpKey: c.ccpKey.trim() || undefined,
+        })),
       };
       const result = await ipcClient.auth.setupInitial(payload);
       if (result.success) {
@@ -225,6 +251,25 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
                   <FieldError error={errors.storeCcpKey?.message} />
                 </div>
               </div>
+            </div>
+
+            <div className="h-px bg-[var(--border-light)]" />
+
+            {/* فئات الاقتطاع — خطوة اختيارية: كل فئة اسم + حساب CCP
+                خاص (بدون يوم اقتطاع). تُحفظ في قاعدة البيانات ضمن
+                auth:setupInitial وتُدار لاحقًا من الإعدادات. */}
+            <div className="space-y-3">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                <Layers className="h-4 w-4" />
+                {t("contracts.category")}
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                {t("contracts.categoryHint")}
+              </p>
+              <CategoriesSetupStep
+                categories={categories}
+                onChange={setCategories}
+              />
             </div>
 
             <Button

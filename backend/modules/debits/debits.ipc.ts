@@ -25,6 +25,16 @@ export function registerDebitsIpcHandlers() {
     withErrorHandling("debits:updateStatus", controller.updateStatusController)(input)
   );
 
+  // تقسيم قسط إلى أجزاء متساوية — كل جزء بسطر مستقل في ETAT BALAYAGE
+  ipcMain.handle("debits:splitInstallment", (_e, input) =>
+    withErrorHandling("debits:splitInstallment", controller.splitInstallmentController)(input)
+  );
+
+  // إلغاء التقسيم واستعادة القسط الأصلي (قبل اقتطاع أي جزء)
+  ipcMain.handle("debits:unsplitInstallment", (_e, input) =>
+    withErrorHandling("debits:unsplitInstallment", controller.unsplitInstallmentController)(input)
+  );
+
   // فتح حوار اختيار ملف RETOUR — يُرجع المسار الحقيقي للملف.
   // ضروري لأن importRetour يقرأ من القرص مباشرةً، ولا يمكن للـ renderer
   // (sandbox) إنتاج مسار حقيقي. نفس النمط الذي يستعمله exportBalayage
@@ -46,4 +56,3 @@ export function registerDebitsIpcHandlers() {
     })(null)
   );
 }
-

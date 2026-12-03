@@ -1,8 +1,21 @@
 // frontend/src/components/layout/Sidebar.tsx
 // YasFacilite — القائمة الجانبية (بتصميم YasStore)
-//  - الجوال (< lg): drawer يتحكم به uiStore.sidebarOpen
-//  - الديسكتوب (≥ lg): ثابت + قابل للطي (76px / 240px)
-//  - يحتوي: الثيم، اللغة، بطاقة المستخدم، تسجيل الخروج
+//   - الجوال (< lg): drawer يتحكم به uiStore.sidebarOpen
+//   - الديسكتوب (≥ lg): ثابت + قابل للطي (76px / 240px)
+//   - يحتوي: الثيم، اللغة، بطاقة المستخدم، تسجيل الخروج
+//
+// تحسينات Framer Motion:
+//   - motion.aside بـ fadeIn (opacity فقط) — لا يتداخل مع CSS translate-x
+//     الذي يتحكم في drawer على الجوال.
+//   - transition-property مقصور على width, transform (inline style) لتفادي
+//     double-transition مع Framer Motion على opacity.
+//   - AnimatePresence للـ backdrop على الجوال (fade).
+//   - AnimatePresence لتبديل أيقونة الثيم (Sun/Moon) بـ rotation + scale.
+//   - staggerContainer/staggerItem لعناصر التنقّل (تظهر بتتابع).
+//   - layoutId="sidebar-active-dot" — المؤشر النشط ينتقل بنعومة بين العناصر
+//     (spring physics) بدل الظهور/الاختفاء المفاجئ.
+//   - whileTap/whileHover على كل الأزرار.
+//   - احترام prefers-reduced-motion.
 
 import { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
@@ -18,6 +31,7 @@ import {
   Sun,
   Moon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
 import { NAV_ITEMS } from "./navConfig";
 import { useUiStore } from "../../store/uiStore";
 import { useAuthStore } from "../../store/authStore";
@@ -27,6 +41,14 @@ import { ipcClient } from "../../lib/ipcClient";
 import { invalidateAllIpcQueries } from "../../hooks/useIpcQuery";
 import { cn } from "../../lib/cn";
 import type { Language } from "../../types";
+import {
+  backdropVariants,
+  fadeIn,
+  staggerContainer,
+  staggerItem,
+  usePrefersReducedMotion,
+  motionOrStatic,
+} from "../../lib/animations";
 import imageLogo from "../../../public/yasfacilite.png";
 import Logo from "../../../public/yasfacilite-col.png";
 
@@ -43,6 +65,7 @@ export function Sidebar() {
 
   // الطي يؤثر على الديسكتوب فقط (على الجوال الـ drawer دائماً كامل)
   const [collapsed, setCollapsed] = useState(false);
+  const reduced = usePrefersReducedMotion();
 
   const isOwner = session?.role === "owner";
 
@@ -69,13 +92,17 @@ export function Sidebar() {
   };
 
   // ─── تسجيل الخروج ───
+  // ⚠️ ملاحظة: يستعمل window.confirm بدل ConfirmDialog المخصص.
+  //   يُفضّل استبداله بـ confirmStore (كما في YasStore) في الدفعة التالية
+  //   بعد توحيد pattern عبر components/ui/ConfirmDialog.
   const handleLogout = async () => {
-    // استبدله بـ confirm من confirmStore إن وُجد عندك (كما في YasStore)
     if (!window.confirm(t("sidebar.logoutConfirm"))) return;
     try {
       await ipcClient.auth.logout();
     } catch {
       // نواصل حتى لو فشل الـ logout IPC (قد تكون الجلسة منتهية).
+      // ⚠️ ملاحظة: لو ipcClient يُرجع { ok, error } بدل رمي، هذا catch dead code.
+      //   لكن clearAuth() بعده يضمن الخروج بغضّ النظر.
     }
     clearAuth();
     invalidateAllIpcQueries();
@@ -89,19 +116,35 @@ export function Sidebar() {
   const iconBtn =
     "flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-all hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]";
 
+  // —— variants —— //
+  // fadeIn يحرّك opacity فقط، فلا يتداخل مع CSS translate-x (drawer على الجوال).
+  const asideVariants = motionOrStatic(fadeIn, reduced);
+  const navVariants = motionOrStatic(staggerContainer, reduced);
+  const itemVariants = motionOrStatic(staggerItem, reduced);
+  const backdropV = motionOrStatic(backdropVariants, reduced);
+
   return (
     <>
-      {/* Backdrop على الشاشات الصغيرة */}
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-[rgb(0_41_65_/_0.45)] backdrop-blur-sm lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+      {/* Backdrop على الشاشات الصغيرة — fade عبر AnimatePresence */}
+      <AnimatePresence>
+        {sidebarOpen && (
+          <motion.div
+            variants={backdropV}
+            initial="hidden"
+            animate="show"
+            exit="exit"
+            className="fixed inset-0 z-30 bg-[rgb(0_41_65_/_0.45)] backdrop-blur-sm lg:hidden"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+      </AnimatePresence>
 
-      <aside
+      <motion.aside
+        variants={asideVariants}
+        initial="hidden"
+        animate="show"
         className={cn(
-          "fixed inset-y-0 start-0 z-40 flex w-72 flex-col border-e transition-all duration-300 ease-out",
+          "fixed inset-y-0 start-0 z-40 flex w-72 flex-col border-e duration-300 ease-out",
           "lg:sticky lg:top-0 lg:h-screen lg:translate-x-0",
           collapsed ? "lg:w-[76px]" : "lg:w-60",
           "yc-glass border-[var(--glass-border)]",
@@ -109,7 +152,12 @@ export function Sidebar() {
             ? "translate-x-0"
             : "max-lg:-translate-x-full rtl:max-lg:translate-x-full"
         )}
-        style={{ boxShadow: "var(--shadow-xs)" }}
+        // transition-property مقصور على width + transform فقط لتفادي
+        // double-transition مع Framer Motion على opacity.
+        style={{
+          boxShadow: "var(--shadow-xs)",
+          transitionProperty: "width, transform",
+        }}
         aria-label={t("layout.sidebar")}
       >
         {/* Header / Logo */}
@@ -131,14 +179,16 @@ export function Sidebar() {
           )}
 
           {/* زر إغلاق للجوال */}
-          <button
+          <motion.button
             type="button"
             onClick={() => setSidebarOpen(false)}
+            whileTap={{ scale: 0.9 }}
+            whileHover={{ backgroundColor: "var(--bg-hover)" }}
             className="absolute end-2 top-2 rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] lg:hidden"
             aria-label={t("layout.closeSidebar")}
           >
             <X className="h-5 w-5" />
-          </button>
+          </motion.button>
         </div>
 
         {/* Toggle theme + collapse */}
@@ -149,9 +199,11 @@ export function Sidebar() {
           )}
           style={{ borderColor: "var(--border-light)" }}
         >
-          <button
+          <motion.button
             type="button"
             onClick={toggleTheme}
+            whileTap={{ scale: 0.9 }}
+            whileHover={reduced ? undefined : { scale: 1.1 }}
             title={
               theme === "dark" ? t("layout.lightMode") : t("layout.darkMode")
             }
@@ -160,52 +212,63 @@ export function Sidebar() {
             }
             className={iconBtn}
           >
-            <span
-              key={theme}
-              className="flex items-center justify-center animate-fade-in-scale"
-            >
-              {theme === "dark" ? (
-                <Sun className="h-[18px] w-[18px]" strokeWidth={1.75} />
-              ) : (
-                <Moon className="h-[18px] w-[18px]" strokeWidth={1.75} />
-              )}
-            </span>
-          </button>
+            {/* تبديل أيقونة الثيم بـ AnimatePresence — rotation + scale */}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={theme}
+                initial={{ opacity: 0, rotate: -90, scale: 0.5 }}
+                animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                exit={{ opacity: 0, rotate: 90, scale: 0.5 }}
+                transition={reduced ? { duration: 0.01 } : { duration: 0.2 }}
+                className="flex items-center justify-center"
+              >
+                {theme === "dark" ? (
+                  <Sun className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                ) : (
+                  <Moon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                )}
+              </motion.span>
+            </AnimatePresence>
+          </motion.button>
 
           {/* زر الطي: ديسكتوب فقط */}
-          <button
+          <motion.button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
+            whileTap={{ scale: 0.9 }}
+            whileHover={reduced ? undefined : { scale: 1.1 }}
             title={
               collapsed ? t("sidebar.expandMenu") : t("sidebar.collapseMenu")
             }
             className={cn(iconBtn, "max-lg:hidden")}
           >
-            <span
-              className="flex items-center justify-center transition-transform duration-300"
-              style={{ transform: collapsed ? "rotate(180deg)" : "rotate(0deg)" }}
+            <motion.span
+              animate={{ rotate: collapsed ? 180 : 0 }}
+              transition={reduced ? { duration: 0.01 } : { duration: 0.3 }}
+              className="flex items-center justify-center"
             >
               {collapsed ? (
                 <PanelLeftOpen className="h-[18px] w-[18px]" strokeWidth={1.75} />
               ) : (
                 <PanelLeftClose className="h-[18px] w-[18px]" strokeWidth={1.75} />
               )}
-            </span>
-          </button>
+            </motion.span>
+          </motion.button>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden p-3">
+        {/* Navigation — stagger عند التحميل */}
+        <motion.nav
+          variants={navVariants}
+          initial="hidden"
+          animate="show"
+          className="flex-1 overflow-y-auto overflow-x-hidden p-3"
+        >
           <ul className="space-y-1">
-            {visibleItems.map((item, index) => {
+            {visibleItems.map((item) => {
               const Icon = item.icon;
               const label = t(item.labelKey);
               return (
-                <li
-                  key={item.path}
-                  className="animate-slide-in-right"
-                  style={{ animationDelay: `${index * 50}ms` }}
-                >
+                <motion.li key={item.path} variants={itemVariants}>
                   <NavLink
                     to={item.path}
                     onClick={() => setSidebarOpen(false)}
@@ -236,21 +299,27 @@ export function Sidebar() {
                           {label}
                         </span>
                         {isActive && (
-                          <span
+                          <motion.span
+                            layoutId="sidebar-active-dot"
                             className={cn(
                               "ms-auto h-1.5 w-1.5 flex-shrink-0 rounded-full bg-white",
                               hideWhenCollapsed
                             )}
+                            transition={
+                              reduced
+                                ? { duration: 0.01 }
+                                : { type: "spring", stiffness: 400, damping: 30 }
+                            }
                           />
                         )}
                       </>
                     )}
                   </NavLink>
-                </li>
+                </motion.li>
               );
             })}
           </ul>
-        </nav>
+        </motion.nav>
 
         {/* Divider */}
         <div className="yc-divider mx-3" />
@@ -267,10 +336,11 @@ export function Sidebar() {
             >
               <Languages className="mx-1.5 h-4 w-4 flex-shrink-0 text-[var(--text-muted)]" />
               {(["ar", "fr"] as Language[]).map((lang) => (
-                <button
+                <motion.button
                   key={lang}
                   type="button"
                   onClick={() => handleLanguageChange(lang)}
+                  whileTap={{ scale: 0.95 }}
                   className={cn(
                     "flex-1 rounded-[var(--radius-sm)] px-2 py-1 text-xs font-medium transition-all",
                     language === lang
@@ -279,20 +349,21 @@ export function Sidebar() {
                   )}
                 >
                   {lang === "ar" ? t("layout.languageAr") : t("layout.languageFr")}
-                </button>
+                </motion.button>
               ))}
             </div>
             {collapsed && (
-              <button
+              <motion.button
                 type="button"
                 onClick={() =>
                   handleLanguageChange(language === "ar" ? "fr" : "ar")
                 }
+                whileTap={{ scale: 0.9 }}
                 title={t("layout.switchLanguage")}
                 className={cn(iconBtn, "mx-auto hidden w-full text-xs font-bold lg:flex")}
               >
                 {language === "ar" ? "ع" : "FR"}
-              </button>
+              </motion.button>
             )}
           </div>
 
@@ -331,9 +402,11 @@ export function Sidebar() {
             </div>
           )}
 
-          <button
+          <motion.button
             type="button"
             onClick={handleLogout}
+            whileTap={{ scale: 0.96 }}
+            whileHover={{ backgroundColor: "var(--color-danger-100)" }}
             title={collapsed ? t("auth.logout") : undefined}
             className={cn(
               "flex w-full items-center gap-2 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-[var(--color-danger-500)] transition-all hover:bg-[var(--color-danger-100)]",
@@ -342,9 +415,9 @@ export function Sidebar() {
           >
             <LogOut className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.75} />
             <span className={hideWhenCollapsed}>{t("auth.logout")}</span>
-          </button>
+          </motion.button>
         </div>
-      </aside>
+      </motion.aside>
     </>
   );
 }

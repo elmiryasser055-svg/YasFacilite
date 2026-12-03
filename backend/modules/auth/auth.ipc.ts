@@ -1,5 +1,3 @@
-// backend/modules/auth/auth.ipc.ts
-// تسجيل قنوات IPC للمصادقة.
 
 import { ipcMain } from "electron";
 import { withErrorHandling } from "../../middleware/ipcErrorHandler";
@@ -33,5 +31,19 @@ export function registerAuthIpcHandlers() {
       controller.refreshPermissionsController
     )(null)
   );
-}
 
+  // بيانات المستخدم الحالي (تبويب الحساب)
+  ipcMain.handle("auth:session", () =>
+    withErrorHandling("auth:session", controller.sessionController)(null)
+  );
+
+  // تحديث الحساب (الاسم الكامل) — كل مستخدم يعدّل حسابه الخاص
+  ipcMain.handle("auth:updateProfile", (_e, input) =>
+    withErrorHandling("auth:updateProfile", controller.updateProfileController)(input)
+  );
+
+  // تغيير كلمة المرور — التحقق من الحالية يجري داخل الخدمة
+  ipcMain.handle("auth:changePassword", (_e, input) =>
+    withErrorHandling("auth:changePassword", controller.changePasswordController)(input)
+  );
+}

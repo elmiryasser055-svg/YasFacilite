@@ -1,11 +1,3 @@
-// frontend/src/pages/BackupPage.tsx
-// YasFacilite — صفحة النسخ الاحتياطي (F6).
-// إنشاء نسخة + قائمة النسخ المتوفرة + استعادة (مع تأكيد + تنبيه إعادة تشغيل).
-//
-// قنوات IPC:
-//   - backup:create    → إنشاء نسخة (يحتاج صلاحية backup.export)
-//   - backup:list      → قائمة النسخ (متاح للجميع)
-//   - backup:restore   → استعادة نسخة (يحتاج صلاحية backup.import) — requiresRestart
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,7 +19,6 @@ import {
   DataTable,
   Card,
   CardContent,
-  EmptyState,
   Modal,
   Badge,
   type Column,
@@ -77,6 +68,8 @@ export function BackupPage() {
       toast.success(t("backup.restored"));
       setRestoreTarget(null);
       setRestartAlert(true);
+      // القائمة قد تتغير بعد الاستعادة (إعادة فتح القاعدة)
+      invalidateIpcQueryPrefix("backups:list");
     },
     onError: (err) => toast.error(translateError(err, t)),
   });

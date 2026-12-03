@@ -24,8 +24,10 @@ export const updateProductSchema = z.object({
 
 export const productIdSchema = z.object({ id: z.number().int().positive() });
 
+// .trim() يقصّ الفراغات الطرفية قبل الوصول للـ service — خط الدفاع الأول
+// ضد خلل «مسافة في البحث ⇒ لا نتائج» (الدالة نفسها تطبّع النص أيضًا).
 export const searchProductsSchema = z.object({
-  query: z.string().max(100),
+  query: z.string().trim().max(100),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(30),
 });
@@ -33,4 +35,3 @@ export const searchProductsSchema = z.object({
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 export type SearchProductsInput = z.infer<typeof searchProductsSchema>;
-

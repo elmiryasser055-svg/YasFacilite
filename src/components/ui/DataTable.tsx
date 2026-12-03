@@ -2,43 +2,47 @@
 // YasFacilite — جدول بيانات موحّد.
 // ميزات: columns موقّعة، pagination مدمج، empty/loading states، sorting اختياري.
 // RTL-safe — يلتزم بـ inline-start/end عبر logical classes.
+//
+// تحسينات Framer Motion:
+//   - motion.tbody مع staggerContainer (تأخير 30ms بين الصفوف).
+//   - motion.tr مع fadeIn (opacity فقط — تجنّب transform على صفوف الجدول).
+//   - key على tbody يتغيّر مع رقم الصفحة → إعادة تشغيل الـ stagger عند
+//     التنقل بين الصفحات.
+//   - احترام prefers-reduced-motion.
 
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowUpDown, ChevronUp, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { motion } from "framer-motion";
 import { cn } from "../../lib/cn";
 import { EmptyState } from "./EmptyState";
 import { SkeletonRow } from "./Skeleton";
 import { Pagination } from "./Pagination";
+import {
+  usePrefersReducedMotion,
+  motionOrStatic,
+} from "../../lib/animations";
+import type { Variants } from "framer-motion";
 
 // ============================================================
 // أنواع العمود
 // ============================================================
 export interface Column<T> {
-  // مفتاح فريد للعمود
   key: string;
-  // ترويسة العمود
   header: ReactNode;
-  // دالة عرض القيمة من الصف
   render: (row: T) => ReactNode;
-  // دالة استخراج قيمة قابلة للمقارنة (للـ sort). إن لم تُعطَ، يُعطّل الـ sort.
   sortValue?: (row: T) => string | number;
-  // محاذاة الخلية
   align?: "start" | "center" | "end";
-  // عرض العمود (tailwind class)
   width?: string;
-  // يبقى لاصقًا على الجانب
   sticky?: "start" | "end";
 }
 
 export interface DataTableProps<T> {
   columns: Column<T>[];
   rows: T[];
-  // مفتاح فريد لكل صف
   rowKey: (row: T) => string | number;
   isLoading?: boolean;
   loadingRows?: number;
-  // عند توفير pagination، يُعرض السلسل. وإلا يعرض كل الصفوف.
   pagination?: {
     page: number;
     pageSize: number;
@@ -46,17 +50,31 @@ export interface DataTableProps<T> {
     totalPages: number;
     onPageChange: (page: number) => void;
   };
-  // إجراءات الصف (تُضاف كعمود تلقائي في النهاية)
   rowActions?: (row: T) => ReactNode;
-  // إجراء جماعي أو إضافات على رأس الجدول
   toolbar?: ReactNode;
-  // عند النقر على صف
   onRowClick?: (row: T) => void;
   emptyTitle?: string;
   emptyDescription?: string;
   emptyIcon?: ReactNode;
   className?: string;
 }
+
+// ============================================================
+// Variants خاصة بالجدول (opacity فقط — لا transform على tr)
+// ============================================================
+const TABLE_CONTAINER: Variants = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: { staggerChildren: 0.03, delayChildren: 0.02 },
+  },
+};
+
+const TABLE_ROW: Variants = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: 0.2 } },
+  exit: { opacity: 0, transition: { duration: 0.1 } },
+};
 
 export function DataTable<T>({
   columns,
@@ -76,6 +94,10 @@ export function DataTable<T>({
   const { t } = useTranslation();
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const reduced = usePrefersReducedMotion();
+
+  const containerV = motionOrStatic(TABLE_CONTAINER, reduced);
+  const rowV = motionOrStatic(TABLE_ROW, reduced);
 
   const sortedRows = useMemo(() => {
     if (!sortKey) return rows;
@@ -156,7 +178,13 @@ export function DataTable<T>({
               ))}
             </tr>
           </thead>
-          <tbody>
+          <motion.tbody
+            // key يتغيّر مع رقم الصفحة → إعادة تشغيل stagger عند التنقل
+            key={pagination ? `page-${pagination.page}` : "all"}
+            variants={containerV}
+            initial="hidden"
+            animate="show"
+          >
             {isLoading && (
               <SkeletonRow cols={allCols.length} />
             )}
@@ -173,8 +201,9 @@ export function DataTable<T>({
             )}
             {!isLoading &&
               sortedRows.map((row) => (
-                <tr
+                <motion.tr
                   key={rowKey(row)}
+                  variants={rowV}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   className={cn(onRowClick && "cursor-pointer")}
                 >
@@ -190,9 +219,9 @@ export function DataTable<T>({
                       {col.render(row)}
                     </td>
                   ))}
-                </tr>
+                </motion.tr>
               ))}
-          </tbody>
+          </motion.tbody>
         </table>
       </div>
 

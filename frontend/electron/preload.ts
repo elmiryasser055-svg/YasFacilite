@@ -1,10 +1,3 @@
-// frontend/electron/preload.ts
-// YasFacilite — جسر preload بين renderer و main process.
-// يعرّض window.yasfacile.invoke(channel, args) للـ renderer.
-//
-// يجب أن يُحدّث preload.ts من الـ backend الفعلي (الذي يعرف كل الـ IPC channels
-// المسجّلة عبر registerAllIpcHandlers). هذا الإصدار عام ويعمل مع أي قناة.
-
 import { contextBridge, ipcRenderer } from "electron";
 
 // قائمة القنوات المسموح بها (whitelist). يجب أن تطابق IPC_CHANNELS في
@@ -17,6 +10,11 @@ const ALLOWED_CHANNELS: string[] = [
   "auth:login",
   "auth:logout",
   "auth:refreshPermissions",
+  // auth — الحساب: بيانات الجلسة + تعديل اسم المستخدم/الاسم الكامل
+  // + تغيير كلمة المرور (تبويب «المتجر والحساب»)
+  "auth:session",
+  "auth:updateProfile",
+  "auth:changePassword",
   // customers
   "customers:create",
   "customers:update",
@@ -40,6 +38,8 @@ const ALLOWED_CHANNELS: string[] = [
   "debits:exportBalayage",
   "debits:importRetour",
   "debits:updateStatus",
+  "debits:splitInstallment",
+  "debits:unsplitInstallment",
   // dialogs
   "dialog:openRetourFile",
   // payments
@@ -48,6 +48,16 @@ const ALLOWED_CHANNELS: string[] = [
   // reports
   "reports:getProfitReport",
   "reports:getMonthlySummary",
+  "reports:getYearTrend",
+  // reports — مجموعة التحصيل والمتأخرات
+  "reports:getCollectionStats",
+  "reports:getCollectionTrend",
+  "reports:getOutstanding",
+  "reports:getReceivablesByCustomer",
+  "reports:getRiskCustomers",
+  // reports — الأكثر مبيعًا / الزبائن الأكثر شراءً (تبويب الأرباح)
+  "reports:getTopProducts",
+  "reports:getTopCustomers",
   // backup
   "backup:create",
   "backups:list",
@@ -59,6 +69,11 @@ const ALLOWED_CHANNELS: string[] = [
   "settings:get",
   "settings:getAll",
   "settings:set",
+  // categories — فئات الاقتطاع (فئة 10 / فئة 30)
+  "categories:list",
+  "categories:create",
+  "categories:update",
+  "categories:delete",
   // print
   "print:getPrelevementData",
   // system

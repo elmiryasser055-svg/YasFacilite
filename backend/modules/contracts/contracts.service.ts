@@ -1,6 +1,3 @@
-// backend/modules/contracts/contracts.service.ts
-// منطق العقود والبنود وتوليد الأقساط.
-// هذا هو قلب النظام: إنشاء عقد → بند → N قسط في transaction واحدة.
 
 import { eq, and, isNull } from "drizzle-orm";
 import { getDb } from "../../lib/db";
@@ -10,6 +7,7 @@ import {
   installments,
   customers,
   products,
+  categories,
   stores,
   referenceSequences,
 } from "../../../db/schema";
@@ -73,6 +71,35 @@ export async function createContractItem(
       throw new NotFoundError("المنتج غير موجود.");
     }
 
+    // 2.5 (جديد — الفئات) التحقق من الفئة إن أُرسلت
+    //     الفئة تحدد حساب CCP المُوجَّه إليه وصل الاستقطاع فقط —
+    //     تصنيف العقود بالفئات المسجلة في قاعدة البيانات. تواريخ
+    //     الأقساط تتبع ddebut ولا علاقة لليوم بالفئة.
+    let category: typeof categories.$inferSelect | null = null;
+    if (input.categoryId != null) {
+      category = tx
+        .select()
+        .from(categories)
+        .where(
+          and(
+            eq(categories.id, input.categoryId),
+            eq(categories.storeId, session.storeId),
+            isNull(categories.deletedAt)
+          )
+        )
+        .limit(1)
+        .all()[0] ?? null;
+
+      if (!category) {
+        throw new NotFoundError("الفئة غير موجودة.");
+      }
+      if (!category.isActive) {
+        throw new BusinessRuleError(
+          `الفئة "${category.name}" موقوفة — اختر فئة نشطة أو أنشئ بندًا بدون فئة.`
+        );
+      }
+    }
+
     // 3. قراءة المحل (للـ snapshots)
     const store = tx
       .select()
@@ -84,6 +111,10 @@ export async function createContractItem(
     // 4. تحليل تاريخ البداية
     const ddebutDate = fromIso(input.ddebut);
     const year = ddebutDate.getFullYear();
+
+    // يوم الاقتطاع مشتق من ddebut — كل قسط يقع في نفس يوم الشهر
+    // (1-31) بدون اختيار 10/30. قيمة مُرسلة من واجهة قديمة تُحترم.
+    const jourPrel = (input.jourPrel ?? ddebutDate.getDate()) as 10 | 30;
 
     // 5. إيجاد أو إنشاء عقد للزبون في هذه السنة
     let contract = tx
@@ -199,7 +230,7 @@ export async function createContractItem(
     }
 
     // 8. حساب DFin
-    const dfin = computeDFin(ddebutDate, input.nbrEcheance, input.jourPrel as 10 | 30);
+    const dfin = computeDFin(ddebutDate, input.nbrEcheance, jourPrel);
 
     // 9. إنشاء البند
     const itemUuid = generateUuid();
@@ -210,12 +241,13 @@ export async function createContractItem(
         storeId: session.storeId,
         contractId: contract.id,
         productId: input.productId,
+        categoryId: input.categoryId ?? null,
         productNameSnapshot: product.name,
         productCostPriceSnapshot: product.costPrice ?? null,
         sellingPrice: input.sellingPrice,
         amount: input.amount,
         nbrEcheance: input.nbrEcheance,
-        jourPrel: input.jourPrel as 10 | 30,
+        jourPrel,
         ddebut: toIso(ddebutDate),
         dfin,
         reference,
@@ -235,11 +267,7 @@ export async function createContractItem(
     });
 
     // 10. توليد الأقساط (N قسط)
-    const dueDates = generateDueDates(
-      ddebutDate,
-      input.nbrEcheance,
-      input.jourPrel as 10 | 30
-    );
+    const dueDates = generateDueDates(ddebutDate, input.nbrEcheance, jourPrel);
 
     // Snapshots للأقساط
     const customerNameSnapshot = `${customer.lastName} ${customer.firstName}`;
@@ -264,7 +292,7 @@ export async function createContractItem(
           customerNameSnapshot,
           amount: input.amount,
           reference,
-          jourPrel: input.jourPrel as 10 | 30,
+          jourPrel,
           sortOrder: i + 1,
           dueDate: toIso(dueDate),
           dueMonth: month,
@@ -407,4 +435,3 @@ export async function deleteContractItem(
 
   return { success: true };
 }
-

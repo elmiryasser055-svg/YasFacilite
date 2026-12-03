@@ -1,4 +1,3 @@
-// backend/modules/settings/settings.ipc.ts
 import { ipcMain } from "electron";
 import { withErrorHandling } from "../../middleware/ipcErrorHandler";
 import { requireAuth } from "../../middleware/ipcAuthGuard";
@@ -13,10 +12,11 @@ export function registerSettingsIpcHandlers() {
     ))(input)
   );
 
-  // getAll — requireAuth
+  // getAll — requireAuth — نمرر الجلسة ليملأ الخدمة مفاتيح store.*
+  // الناقصة من جدول stores (أول فتح للإعدادات بعد التسجيل الأولي).
   ipcMain.handle("settings:getAll", () =>
-    withErrorHandling("settings:getAll", requireAuth(async (_input: unknown) =>
-      service.getAllSettings()
+    withErrorHandling("settings:getAll", requireAuth(async (_input, session) =>
+      service.getAllSettings(session)
     ))(null)
   );
 
@@ -24,15 +24,15 @@ export function registerSettingsIpcHandlers() {
   // requirePermission returns (input, session) => Promise<T>
   // requireAuth wraps it to (input) => Promise<T>
   // withErrorHandling wraps that to (input) => Promise<IpcResult<T>>
+  // نمرر الجلسة ليزامن setSetting عمود المتجر المقابل في جدول stores.
   ipcMain.handle("settings:set", (_e, input) =>
     withErrorHandling(
       "settings:set",
       requireAuth(
-        requirePermission("settings.update", async (input: any) =>
-          service.setSetting(input.key, input.value)
+        requirePermission("settings.update", async (input: any, session) =>
+          service.setSetting(input.key, input.value, session)
         )
       )
     )(input)
   );
 }
-

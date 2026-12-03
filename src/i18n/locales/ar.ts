@@ -1,7 +1,3 @@
-// frontend/src/i18n/locales/ar.ts
-// YasFacilite — الترجمة العربية (الفصحى المبسّطة للجزائر).
-// كل namespaces مدمجة في ملف واحد لتسهيل الصيانة.
-
 export const ar = {
   common: {
     appName: "YasFacilite",
@@ -13,6 +9,7 @@ export const ar = {
     save: "حفظ",
     saved: "تم الحفظ",
     create: "إنشاء",
+    new: "الجديد",
     edit: "تعديل",
     delete: "حذف",
     remove: "إزالة",
@@ -93,6 +90,8 @@ export const ar = {
     fileSize: "الحجم",
     fileDate: "التاريخ",
     fileName: "اسم الملف",
+    skip: "تخطي",
+    noPermission: "لا تملك صلاحية هذه العملية",
   },
 
   auth: {
@@ -191,8 +190,7 @@ export const ar = {
   },
 
   // ============================================================
-  // Namespaces للأعمال — تُملأ تدريجيًا مع موجات الـ pages.
-  // نضع المفاتيح الأساسية فقط الآن، والباقي يُضاف عند الحاجة.
+  // Namespaces للأعمال
   // ============================================================
   customers: {
     title: "الزبائن",
@@ -255,12 +253,37 @@ export const ar = {
     created: "تم إنشاء العقد",
     deleted: "تم حذف البند",
     deleteItemConfirm: "حذف هذا البند مع كل أقساطه؟",
+    // ── فئة الاقتطاع ──
+    category: "فئة الاقتطاع",
+    categoryNone: "بدون فئة (حساب المتجر)",
+    categoryHint:
+      "تحدد الفئة حساب CCP الذي تُوجَّه إليه استقطاعات هذا البند — بدون فئة تذهب إلى حساب المتجر",
+    categoryDestination: "وجهة الاستقطاع",
+    jourPrelLockedByCategory:
+      "مقفل على يوم {{day}} — محدَّد من فئة الاقتطاع المختارة",
+    categoryRequired: "اختر فئة صالحة",
   },
 
   debits: {
     title: "الاقتطاعات الشهرية",
     month: "الشهر",
     year: "السنة",
+    allCategories: "كل الفئات",
+    staleBackendWarning:
+      "نسخة خدمة الاقتطاع في الخلفية قديمة: فلتر الفئة وتوجيه CompteB لحساب الفئة لن يعملا. انسخ backend/modules/debits/debits.service.ts و debits.schema.ts من ملفات التسليم ثم أعد تشغيل التطبيق.",
+    split: "تقسيم",
+    splitTitle: "تقسيم القسط",
+    splitNote:
+      "يُقسَّم القسط إلى أجزاء متساوية (2 إلى 10) في نفس الشهر، ولكل جزء مرجع ملوّن FP...-N — المجموع يبقى مطابقًا للقسط الأصلي.",
+    splitPreview: "معاينة الأجزاء",
+    partOf: "جزء {{index}} من {{total}}",
+    partsCount: "عدد الأجزاء",
+    splitSuccess: "تم تقسيم القسط إلى {{parts}} أجزاء",
+    unsplit: "إلغاء التقسيم",
+    unsplitTitle: "إلغاء تقسيم القسط",
+    unsplitWarning:
+      "سيُستعاد القسط الأصلي بمبلغه الكامل وتُحذف كل الأجزاء — لا يمكن التراجع عن هذا الإجراء.",
+    unsplitSuccess: "تم استرجاع القسط الأصلي — المبلغ {{amount}}",
     jourPrel10: "فئة 10",
     jourPrel30: "فئة 30",
     exportBalayage: "تصدير ETAT BALAYAGE",
@@ -335,15 +358,167 @@ export const ar = {
     costPrice: "سعر التكلفة",
     profit: "الربح",
     date: "التاريخ",
+    pageDescription: "مؤشرات التحصيل والمتأخرات والمبيعات والأرباح",
+
+    // التبويبات الجديدة
+    yearTrend: "اتجاه السنة",
+    outstanding: "المتأخرات",
+    riskCustomers: "زبائن الخطر",
+
+    // تفصيل الحالات
+    statusBreakdown: "تفصيل حسب الحالة",
+    status: {
+      pending: "معلّق",
+      deducted: "مقتطع",
+      rejected: "مرفوض",
+      opposition: "معارضة",
+      account_closed: "حساب مغلق",
+      manual_paid: "مدفوع نقديًا",
+      split: "مقسّم",
+    },
+
+    // التحصيل
+    totalDue: "الإجمالي المستحق",
+    collected: "المحصّل",
+    collectionRate: "نسبة التحصيل",
+    jourPrel: "فئة الاقتطاع",
+    installmentsCount: "قسط",
+    count: "عدد",
+
+    // المتأخرات
+    overdue: "متأخرات فات استحقاقها",
+    dueThisMonth: "مستحق هذا الشهر",
+    upcoming: "قادم",
+    agingTitle: "أعمار المتأخرات",
+    aging: {
+      b1: "1–30 يومًا",
+      b2: "31–60 يومًا",
+      b3: "61–90 يومًا",
+      b4: "أكثر من 90 يومًا",
+    },
+    noOutstanding: "لا توجد متأخرات — التحصيل على ما يرام",
+
+    // زبائن الخطر
+    monthsBack: "الفترة",
+    lastNMonths: "آخر {{count}} أشهر",
+    noRiskCustomers: "لا يوجد زبائن خطر خلال الفترة المحددة",
+    riskHint: "زبائن تكرر لديهم رفض / معارضة / حساب مغلق خلال الفترة المحددة",
+    lastIssue: "آخر مشكلة",
+    customer: "زبون",
+
+    // الأكثر مبيعًا / شراءً
+    topProducts: "الأجهزة الأكثر مبيعًا",
+    topCustomers: "الزبائن الأكثر شراءً",
+    itemsCount: "عدد البنود",
+    rank: "#",
+
+    // اتجاه السنة
+    legendDue: "المستحق",
+    legendCollected: "المحصّل",
+    yearTotals: "إجمالي السنة",
   },
 
   settings: {
     title: "الإعدادات",
+    subtitle: "اللغة والمظهر وبيانات المتجر والفئات والحساب والطباعة والنسخ الاحتياطي",
     general: "عام",
     language: "اللغة",
     theme: "المظهر",
     light: "فاتح",
     dark: "مظلم",
+    // ── بيانات المتجر ──
+    store: "بيانات المتجر",
+    storeName: "اسم المتجر",
+    storePhone: "الهاتف",
+    storeAddress: "العنوان",
+    storeWilaya: "الولاية",
+    storeCcp: "حساب CCP الافتراضي",
+    storeCcpKey: "مفتاح CCP الافتراضي",
+    // ── الفئات ──
+    categories: "الفئات",
+    category: {
+      add: "إضافة فئة",
+      edit: "تعديل الفئة",
+      name: "اسم الفئة",
+      namePlaceholder: "مثال: فئة 10",
+      dueDay: "يوم الاستحقاق",
+      dueDayHint: "10 أو 30 فقط — مثلًا فئة 10 تقتطع يوم 10 من كل شهر",
+      dueDay10: "يوم 10",
+      dueDay30: "يوم 30",
+      ccpAccount: "حساب CCP الخاص بالفئة",
+      ccpPlaceholder: "10 أرقام — مثال: 0012345678",
+      ccpKey: "مفتاح الحساب (اختياري)",
+      ccpKeyHint: "رقم أو رقمان — مثل 74",
+      notes: "ملاحظات",
+      active: "نشطة",
+      inactive: "موقوفة",
+      nameRequired: "اسم الفئة مطلوب",
+      dueDayInvalid: "يوم الاستحقاق: 10 أو 30 فقط",
+      ccpRequired: "حساب CCP مطلوب (10 أرقام)",
+      deleteConfirm: "هل تريد حذف هذه الفئة؟ لا يمكن التراجع.",
+      empty: "لا توجد فئات بعد — أضف فئة 10 وفئة 30 للبداية",
+      actions: "إجراءات",
+      onePerDay: "فئة واحدة لكل يوم — فئة 10 موجودة بالفعل",
+    },
+    // ── الحساب (المستخدم الحالي) — تبويب الحساب ──
+    account: "الحساب",
+    storeAccount: "المتجر والحساب",
+    // @ts-ignore
+    account: {
+      profileTitle: "الملف الشخصي",
+      passwordTitle: "تغيير كلمة المرور",
+      currentPassword: "كلمة المرور الحالية",
+      newPassword: "كلمة المرور الجديدة",
+      confirmPassword: "تأكيد كلمة المرور الجديدة",
+      changePassword: "تغيير كلمة المرور",
+      passwordHint: "6 أحرف على الأقل",
+      updated: "تم تحديث الحساب",
+      passwordUpdated: "تم تغيير كلمة المرور بنجاح",
+      passwordMismatch: "كلمتا المرور الجديدتان غير متطابقتين",
+      currentRequired: "أدخل كلمة المرور الحالية",
+      usernameHint: "يُستخدم لتسجيل الدخول — أحرف لاتينية وأرقام و _ فقط",
+      usernameInvalid: "اسم المستخدم: 3 أحرف على الأقل — أحرف لاتينية وأرقام فقط",
+    },
+    // ── الافتراضيات ──
+    defaults: "الافتراضيات",
+    defInstallments: "عدد الأقساط الافتراضي",
+    defInstallmentsHint: "يُعبّأ تلقائيًا عند إنشاء عقد جديد",
+    reminderDays: "التذكير قبل الاستحقاق (أيام)",
+    graceDays: "مدة السماح قبل اعتبار العقد متأخرًا (أيام)",
+    contractPrefix: "بادئة ترقيم العقود",
+    // ── الطباعة ──
+    print: "الطباعة",
+    paperSize: "مقاس الورق",
+    paperA4: "A4",
+    paperA5: "A5",
+    paper80: "وصل حراري 80mm",
+    copies: "عدد النسخ",
+    printHeader: "ترويسة الطباعة",
+    printHeaderHint:
+      "تظهر أعلى الوصولات — يُكمل اسم المتجر ورقم CCP تلقائيًا من تبويب بيانات المتجر",
+    // ── الجدولة التلقائية للنسخ ──
+    backupSchedule: "النسخ التلقائي",
+    scheduleOff: "إيقاف",
+    scheduleDaily: "يومي",
+    scheduleWeekly: "أسبوعي",
+    // ── الترخيص ──
+    license: "الترخيص",
+    licenseStatus: "حالة الترخيص",
+    licenseActive: "مفعّل",
+    licenseTrial: "تجريبي",
+    licenseExpired: "منتهي",
+    licenseInactive: "غير مفعّل",
+    licenseKey: "المفتاح",
+    licenseExpires: "تاريخ الانتهاء",
+    licenseUnavailable:
+      "معلومات الترخيص غير متوفرة — استخدم صفحة الترخيص المخصصة",
+    // ── عام ──
+    runtimeMode: "وضع التشغيل",
+    save: "حفظ",
+    edit: "تعديل",
+    delete: "حذف",
+    deleted: "تم الحذف",
+    readonly: "للقراءة فقط — تحتاج صلاحية settings.update",
     backup: "النسخ الاحتياطي",
     about: "حول التطبيق",
     version: "الإصدار",
@@ -429,6 +604,7 @@ export const ar = {
     twoCopiesHint: "النموذج الأصلي يحوي نسختين متطابقتين جنبًا إلى جنب",
     printReady: "النموذج جاهز للطباعة",
     legendLegal: "النص القانوني يُملأ تلقائيًا باسم الزبون",
+    printPromptQuestion: "هل تريد طباعة نموذج الاقتطاع الآن؟",
   },
 };
 

@@ -15,19 +15,24 @@ export type ContractStatus = "active" | "completed" | "cancelled";
 // ============================================================
 // حالات القسط
 // ============================================================
-// - pending:      لم يُقتطع بعد
-// - deducted:     مقتطع بنجاح
-// - rejected:     مرفوض
-// - opposition:   معارضة
+// - pending:        لم يُقتطع بعد
+// - deducted:       مقتطع بنجاح
+// - rejected:       مرفوض
+// - opposition:     معارضة
 // - account_closed: حساب مغلق
-// - manual_paid:   دفع نقدي بديل
+// - manual_paid:    دفع نقدي بديل
+// - split:          أصلي مقسّم — لا يُضبط يدويًا أبدًا؛ يُدار حصريًا عبر
+//                   debits:splitInstallment / debits:unsplitInstallment.
+//                   يختفي من شاشة الاقتطاعات/التصدير/مطابقة RETOUR (التي
+//                   تعالج pending فقط)، ويُستعاد كاملًا عند إلغاء التقسيم.
 export type InstallmentStatus =
   | "pending"
   | "deducted"
   | "rejected"
   | "opposition"
   | "account_closed"
-  | "manual_paid";
+  | "manual_paid"
+  | "split";
 
 // ============================================================
 // طرق الدفع (للدفعات النقدية)
@@ -35,9 +40,10 @@ export type InstallmentStatus =
 export type PaymentMethod = "cash" | "check" | "transfer" | "other";
 
 // ============================================================
-// يوم الاقتطاع — فئتان فقط (10 / 30)
+// يوم الاقتطاع — يُشتق من تاريخ أول اقتطاع (ddebut) في كل بند
+// (نفس يوم كل شهر، 1-31) — لم يعد 10/30 حصرًا
 // ============================================================
-export type JourPrel = 10 | 30;
+export type JourPrel = number;
 
 // ============================================================
 // عملية المزامنة (change_log)

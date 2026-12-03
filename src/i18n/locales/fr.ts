@@ -1,7 +1,3 @@
-// frontend/src/i18n/locales/fr.ts
-// YasFacilite — Traduction française (mêmes clés que ar.ts).
-// Le français est utilisé pour l'interface et les impressions officielles.
-
 export const fr = {
   common: {
     appName: "YasFacilite",
@@ -13,6 +9,7 @@ export const fr = {
     save: "Enregistrer",
     saved: "Enregistré",
     create: "Créer",
+    new: "Nouveau",
     edit: "Modifier",
     delete: "Supprimer",
     remove: "Retirer",
@@ -93,6 +90,8 @@ export const fr = {
     fileSize: "Taille",
     fileDate: "Date",
     fileName: "Nom du fichier",
+    skip: "Passer",
+    noPermission: "Vous n'avez pas la permission pour cette action",
   },
 
   auth: {
@@ -251,12 +250,37 @@ export const fr = {
     created: "Contrat créé",
     deleted: "Ligne supprimée",
     deleteItemConfirm: "Supprimer cette ligne et toutes ses échéances ?",
+    // ── Catégorie de prélèvement ──
+    category: "Catégorie de prélèvement",
+    categoryNone: "Sans catégorie (compte du magasin)",
+    categoryHint:
+      "La catégorie détermine le compte CCP vers lequel les retenues de cet article sont dirigées — sans catégorie, le compte du magasin",
+    categoryDestination: "Destination du prélèvement",
+    jourPrelLockedByCategory:
+      "Verrouillé sur le jour {{day}} — défini par la catégorie choisie",
+    categoryRequired: "Choisissez une catégorie valide",
   },
 
   debits: {
     title: "Prélèvements mensuels",
     month: "Mois",
     year: "Année",
+    allCategories: "Toutes les catégories",
+    staleBackendWarning:
+      "La version du service des prélèvements en arrière-plan est ancienne : le filtre par catégorie et la redirection du CompteB vers le compte de la catégorie ne fonctionneront pas. Copiez backend/modules/debits/debits.service.ts et debits.schema.ts puis relancez l'application.",
+    split: "Fractionner",
+    splitTitle: "Fractionner l'échéance",
+    splitNote:
+      "L'échéance est divisée en parts égales (2 à 10) sur le même mois, chaque part avec la référence colorée FP...-N — le total reste identique à l'échéance d'origine.",
+    splitPreview: "Aperçu des parts",
+    partOf: "Part {{index}} sur {{total}}",
+    partsCount: "Nombre de parts",
+    splitSuccess: "Échéance fractionnée en {{parts}} parts",
+    unsplit: "Annuler le fractionnement",
+    unsplitTitle: "Annulation du fractionnement",
+    unsplitWarning:
+      "L'échéance d'origine sera restaurée avec son montant complet et toutes les parts seront supprimées — action irréversible.",
+    unsplitSuccess: "Échéance d'origine restaurée — montant {{amount}}",
     jourPrel10: "Catégorie 10",
     jourPrel30: "Catégorie 30",
     exportBalayage: "Exporter ETAT BALAYAGE",
@@ -331,15 +355,167 @@ export const fr = {
     costPrice: "Prix de revient",
     profit: "Profit",
     date: "Date",
+    pageDescription: "Indicateurs de recouvrement, impayés, ventes et bénéfices",
+
+    // Nouvelles tabulations
+    yearTrend: "Tendance annuelle",
+    outstanding: "Impayés",
+    riskCustomers: "Clients à risque",
+
+    // Répartition par statut
+    statusBreakdown: "Répartition par statut",
+    status: {
+      pending: "En attente",
+      deducted: "Prélevé",
+      rejected: "Rejeté",
+      opposition: "Opposition",
+      account_closed: "Compte clôturé",
+      manual_paid: "Payé en espèces",
+      split: "Fractionné",
+    },
+
+    // Recouvrement
+    totalDue: "Total dû",
+    collected: "Encaissé",
+    collectionRate: "Taux de recouvrement",
+    jourPrel: "Catégorie de prélèvement",
+    installmentsCount: "échéance(s)",
+    count: "Nombre",
+
+    // Impayés
+    overdue: "Échus non payés",
+    dueThisMonth: "Dû ce mois",
+    upcoming: "À venir",
+    agingTitle: "Ancienneté des impayés",
+    aging: {
+      b1: "1–30 jours",
+      b2: "31–60 jours",
+      b3: "61–90 jours",
+      b4: "Plus de 90 jours",
+    },
+    noOutstanding: "Aucun impayé — tout est en ordre",
+
+    // Clients à risque
+    monthsBack: "Période",
+    lastNMonths: "{{count}} derniers mois",
+    noRiskCustomers: "Aucun client à risque sur la période sélectionnée",
+    riskHint: "Clients avec rejets / oppositions / comptes clôturés répétés sur la période",
+    lastIssue: "Dernier incident",
+    customer: "client(s)",
+
+    // Meilleures ventes / meilleurs clients
+    topProducts: "Appareils les plus vendus",
+    topCustomers: "Meilleurs clients",
+    itemsCount: "Nb articles",
+    rank: "#",
+
+    // Tendance annuelle
+    legendDue: "Dû",
+    legendCollected: "Encaissé",
+    yearTotals: "Total de l'année",
   },
 
   settings: {
     title: "Paramètres",
+    subtitle: "Langue, thème, magasin, catégories, compte, impression et sauvegardes",
     general: "Général",
     language: "Langue",
     theme: "Thème",
     light: "Clair",
     dark: "Sombre",
+    // ── Infos du magasin ──
+    store: "Infos du magasin",
+    storeName: "Nom du magasin",
+    storePhone: "Téléphone",
+    storeAddress: "Adresse",
+    storeWilaya: "Wilaya",
+    storeCcp: "Compte CCP par défaut",
+    storeCcpKey: "Clé CCP par défaut",
+    // ── Catégories ──
+    categories: "Catégories",
+    category: {
+      add: "Ajouter une catégorie",
+      edit: "Modifier la catégorie",
+      name: "Nom de la catégorie",
+      namePlaceholder: "Ex : Catégorie 10",
+      dueDay: "Jour d'échéance",
+      dueDayHint: "10 ou 30 uniquement — ex : la catégorie 10 prélève le 10 de chaque mois",
+      dueDay10: "Jour 10",
+      dueDay30: "Jour 30",
+      ccpAccount: "Compte CCP de la catégorie",
+      ccpPlaceholder: "10 chiffres — ex : 0012345678",
+      ccpKey: "Clé du compte (optionnel)",
+      ccpKeyHint: "1 à 2 chiffres — ex 74",
+      notes: "Notes",
+      active: "Active",
+      inactive: "Inactive",
+      nameRequired: "Le nom de la catégorie est requis",
+      dueDayInvalid: "Jour d'échéance : 10 ou 30 uniquement",
+      ccpRequired: "Le compte CCP est requis (10 chiffres)",
+      deleteConfirm: "Supprimer cette catégorie ? Action irréversible.",
+      empty: "Aucune catégorie — ajoutez Catégorie 10 et Catégorie 30 pour commencer",
+      actions: "Actions",
+      onePerDay: "Une catégorie par jour — Catégorie 10 existe déjà",
+    },
+    // ── Compte (utilisateur actuel) — onglet Compte ──
+    account: "Compte",
+    storeAccount: "Magasin et compte",
+    // @ts-ignore
+    account: {
+      profileTitle: "Profil utilisateur",
+      passwordTitle: "Changer le mot de passe",
+      currentPassword: "Mot de passe actuel",
+      newPassword: "Nouveau mot de passe",
+      confirmPassword: "Confirmer le nouveau mot de passe",
+      changePassword: "Changer le mot de passe",
+      passwordHint: "Au moins 6 caractères",
+      updated: "Compte mis à jour",
+      passwordUpdated: "Mot de passe changé avec succès",
+      passwordMismatch: "Les deux mots de passe ne correspondent pas",
+      currentRequired: "Saisissez le mot de passe actuel",
+      usernameHint: "Utilisé pour la connexion — lettres latines, chiffres et _ uniquement",
+      usernameInvalid: "Nom d'utilisateur : au moins 3 caractères — lettres latines et chiffres uniquement",
+    },
+    // ── Valeurs par défaut ──
+    defaults: "Valeurs par défaut",
+    defInstallments: "Nombre d'échéances par défaut",
+    defInstallmentsHint: "Pré-rempli à la création d'un contrat",
+    reminderDays: "Rappel avant échéance (jours)",
+    graceDays: "Délai de grâce avant retard (jours)",
+    contractPrefix: "Préfixe de numérotation des contrats",
+    // ── Impression ──
+    print: "Impression",
+    paperSize: "Format du papier",
+    paperA4: "A4",
+    paperA5: "A5",
+    paper80: "Ticket thermique 80mm",
+    copies: "Nombre de copies",
+    printHeader: "En-tête d'impression",
+    printHeaderHint:
+      "Affiché en haut des reçus — le nom du magasin et le CCP sont complétés depuis l'onglet Infos du magasin",
+    // ── Sauvegarde automatique ──
+    backupSchedule: "Sauvegarde automatique",
+    scheduleOff: "Désactivée",
+    scheduleDaily: "Quotidienne",
+    scheduleWeekly: "Hebdomadaire",
+    // ── Licence ──
+    license: "Licence",
+    licenseStatus: "Statut de la licence",
+    licenseActive: "Active",
+    licenseTrial: "Essai",
+    licenseExpired: "Expirée",
+    licenseInactive: "Inactive",
+    licenseKey: "Clé",
+    licenseExpires: "Date d'expiration",
+    licenseUnavailable:
+      "Informations de licence indisponibles — utilisez la page Licence dédiée",
+    // ── Général ──
+    runtimeMode: "Mode d'exécution",
+    save: "Enregistrer",
+    edit: "Modifier",
+    delete: "Supprimer",
+    deleted: "Supprimé",
+    readonly: "Lecture seule — permission settings.update requise",
     backup: "Sauvegarde",
     about: "À propos",
     version: "Version",
@@ -425,6 +601,7 @@ export const fr = {
     twoCopiesHint: "Le modèle original contient deux copies identiques côte à côte",
     printReady: "Modèle prêt à imprimer",
     legendLegal: "Le texte légal est automatiquement rempli avec le nom du client",
+    printPromptQuestion: "Voulez-vous imprimer le formulaire de prélèvement maintenant ?",
   },
 };
 

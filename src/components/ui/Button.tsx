@@ -1,10 +1,19 @@
 // frontend/src/components/ui/Button.tsx
 // YasFacilite — زر موحّد يستعمل classes من globals.css (yc-btn-*).
 // يعمل في RTL/LTR تلقائيًا (gap-2 + flex).
+//
+// تحسينات Framer Motion:
+//   - motion.button بدل button.
+//   - whileTap: scale 0.96 (إحساس بالضغط).
+//   - whileHover: scale 1.02 (إحساس بالارتفاع).
+//   - يُعطّل الحركة عند disabled / isLoading / prefers-reduced-motion.
+//   - spinner: نُبقي CSS animate-spin (أداء أفضل من motion).
 
 import { forwardRef } from "react";
+import { motion } from "framer-motion";
 import { Loader2 } from "lucide-react";
 import { cn } from "../../lib/cn";
+import { usePrefersReducedMotion } from "../../lib/animations";
 
 export type ButtonVariant =
   | "primary"
@@ -60,10 +69,16 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     },
     ref
   ) => {
+    const reduced = usePrefersReducedMotion();
+    const interactive = !disabled && !isLoading && !reduced;
+
     return (
-      <button
+      <motion.button
         ref={ref}
         disabled={disabled || isLoading}
+        whileTap={interactive ? { scale: 0.96 } : undefined}
+        whileHover={interactive ? { scale: 1.02 } : undefined}
+        transition={reduced ? { duration: 0.01 } : { duration: 0.15 }}
         className={cn(
           VARIANT_CLASS[variant],
           SIZE_CLASS[size],
@@ -81,7 +96,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         {!isLoading && rightIcon && (
           <span className="shrink-0">{rightIcon}</span>
         )}
-      </button>
+      </motion.button>
     );
   }
 );

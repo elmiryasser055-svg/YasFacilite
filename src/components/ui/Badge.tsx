@@ -1,7 +1,17 @@
 // frontend/src/components/ui/Badge.tsx
 // YasFacilite — شارة حالة. تستعمل yc-badge-* من globals.css.
+//
+// تحسينات Framer Motion:
+//   - motion.span مع fadeInScale عند الظهور (خفيف جدًا — 0.96 → 1).
+//   - احترام prefers-reduced-motion.
 
+import { motion } from "framer-motion";
 import { cn } from "../../lib/cn";
+import {
+  fadeInScale,
+  usePrefersReducedMotion,
+  motionOrStatic,
+} from "../../lib/animations";
 
 export type BadgeColor =
   | "blue"
@@ -29,9 +39,18 @@ export function Badge({
   children,
   ...rest
 }: BadgeProps) {
+  const reduced = usePrefersReducedMotion();
+  const variants = motionOrStatic(fadeInScale, reduced);
+
   return (
-    <span className={cn("yc-badge", COLOR_CLASS[color], className)} {...rest}>
+    <motion.span
+      variants={variants}
+      initial="hidden"
+      animate="show"
+      className={cn("yc-badge", COLOR_CLASS[color], className)}
+      {...rest}
+    >
       {children}
-    </span>
+    </motion.span>
   );
 }

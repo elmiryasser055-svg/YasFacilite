@@ -1,10 +1,7 @@
-// backend/modules/auth/auth.service.ts
-// منطق المصادقة + إدارة الجلسة.
-// لا يستورد electron أو ipcMain — قابل للاختبار منفردًا.
 
-import { eq, and } from "drizzle-orm";
+import { eq, and, ne } from "drizzle-orm";
 import { getDb } from "../../lib/db";
-import { users, stores, devices } from "../../../db/schema";
+import { users, stores, devices, categories } from "../../../db/schema";
 import {
   hashPassword,
   verifyPassword,
@@ -17,12 +14,18 @@ import {
   permissionsToJson,
 } from "../../lib/permissions";
 import { logChange, generateUuid } from "../../lib/sync";
+import { logger } from "../../lib/logger";
 import {
   NotFoundError,
   BusinessRuleError,
   UnauthorizedError,
 } from "../../middleware/errors";
-import type { SetupInitialInput, LoginInput } from "./auth.schema";
+import type {
+  SetupInitialInput,
+  LoginInput,
+  UpdateProfileInput,
+  ChangePasswordInput,
+} from "./auth.schema";
 
 // ============================================================
 // isInitialized — هل أُنشئ المالك الأول؟
@@ -41,6 +44,7 @@ export async function isInitialized(): Promise<{ isInitialized: boolean }> {
 
 // ============================================================
 // setupInitial — إنشاء المالك + المحل + الجهاز (أول إقلاع)
+// + فئات الاقتطاع المُدخلة في التسجيل الأولي (اختيارية)
 // ============================================================
 
 export async function setupInitial(
@@ -121,6 +125,51 @@ export async function setupInitial(
       lastActivityAt: Date.now(),
     } as unknown as Session,
   });
+
+  // فئات الاقطاع المُدخلة في التسجيل الأولي (اختيارية).
+  // الفئة = اسم + حساب CCP خاص يستقبل اقتطاعات بنودها — تُجلب لاحقًا
+  // في قوائم البنود وصفحات العقود والاقتطاعات من قاعدة البيانات
+  // (categories:list). التفرد بالاسم داخل المحل كما في categories.service.
+  const seenNames = new Set<string>();
+  for (const cat of input.categories ?? []) {
+    const name = cat.name.trim();
+    if (seenNames.has(name)) {
+      throw new BusinessRuleError(`توجد فئة بنفس الاسم: ${name}`);
+    }
+    seenNames.add(name);
+
+    const catUuid = generateUuid();
+    const category = db
+      .insert(categories)
+      .values({
+        uuid: catUuid,
+        storeId: store.id,
+        name,
+        ccpAccount: cat.ccpAccount,
+        ccpKey: cat.ccpKey ?? "00",
+        notes: cat.notes ?? null,
+        isActive: true,
+        deviceId: device.id,
+      })
+      .returning().get();
+
+    logChange({
+      tx: db,
+      uuid: catUuid,
+      tableName: "categories",
+      operation: "insert",
+      data: category,
+      session: {
+        storeId: store.id,
+        deviceId: device.id,
+        role: "owner",
+        permissions: [],
+        token: "",
+        userId: 0,
+        lastActivityAt: Date.now(),
+      } as unknown as Session,
+    });
+  }
 
   return { success: true };
 }
@@ -231,3 +280,154 @@ export async function refreshPermissions(
   return { permissions: effectivePerms };
 }
 
+// ============================================================
+// getSessionUser — بيانات المستخدم الحالي للعرض (تبويب الحساب)
+// ============================================================
+
+export async function getSessionUser(session: Session): Promise<{
+  id: number;
+  username: string;
+  fullName: string;
+  role: "owner" | "cashier";
+}> {
+  const db = getDb();
+  const user = db
+    .select()
+    .from(users)
+    .where(and(eq(users.id, session.userId), eq(users.isActive, true)))
+    .limit(1)
+    .all()[0];
+
+  if (!user) {
+    throw new NotFoundError("المستخدم غير موجود.");
+  }
+
+  return {
+    id: user.id,
+    username: user.username,
+    fullName: user.fullName,
+    role: user.role,
+  };
+}
+
+// ============================================================
+// updateProfile — تعديل اسم المستخدم والاسم الكامل للمستخدم الحالي
+// username بنفس قواعد التسجيل الأولي، والتفرد داخل المحل يُتحقق هنا
+// (فهرس users_store_username_idx: store + username)
+// ============================================================
+
+export async function updateProfile(
+  input: UpdateProfileInput,
+  session: Session
+): Promise<{ id: number; username: string; fullName: string }> {
+  const db = getDb();
+  const username = input.username.trim();
+  const fullName = input.fullName.trim();
+
+  const user = db
+    .select()
+    .from(users)
+    .where(and(eq(users.id, session.userId), eq(users.isActive, true)))
+    .limit(1)
+    .all()[0];
+
+  if (!user) {
+    throw new NotFoundError("المستخدم غير موجود.");
+  }
+
+  // تفرد اسم المستخدم داخل المحل — باستثناء المستخدم الحالي نفسه
+  if (username !== user.username) {
+    const dup = db
+      .select()
+      .from(users)
+      .where(
+        and(
+          eq(users.storeId, user.storeId),
+          eq(users.username, username),
+          eq(users.isActive, true),
+          ne(users.id, user.id)
+        )
+      )
+      .limit(1)
+      .all();
+    if (dup.length > 0) {
+      throw new BusinessRuleError("اسم المستخدم هذا محجوز مسبقًا. اختر غيره.");
+    }
+  }
+
+  const updated = db
+    .update(users)
+    .set({ username, fullName, updatedAt: new Date().toISOString() })
+    .where(eq(users.id, user.id))
+    .returning().get();
+
+  logChange({
+    tx: db,
+    uuid: user.uuid,
+    tableName: "users",
+    operation: "update",
+    data: updated,
+    session,
+  });
+
+  logger.info(
+    `[auth] تحديث الحساب #${user.id} في المحل ${session.storeId}`
+  );
+
+  return {
+    id: updated.id,
+    username: updated.username,
+    fullName: updated.fullName,
+  };
+}
+
+// ============================================================
+// changePassword — تغيير كلمة المرور
+// تُتحقق كلمة المرور الحالية أولًا (bcrypt.compare) — الجلسة تبقى
+// صالحة بعد التغيير ولا يلزم تسجيل دخول جديد.
+// ============================================================
+
+export async function changePassword(
+  input: ChangePasswordInput,
+  session: Session
+): Promise<{ success: true }> {
+  const db = getDb();
+  const user = db
+    .select()
+    .from(users)
+    .where(and(eq(users.id, session.userId), eq(users.isActive, true)))
+    .limit(1)
+    .all()[0];
+
+  if (!user) {
+    throw new NotFoundError("المستخدم غير موجود.");
+  }
+
+  const valid = await verifyPassword(input.currentPassword, user.passwordHash);
+  if (!valid) {
+    throw new BusinessRuleError("كلمة المرور الحالية غير صحيحة.");
+  }
+
+  const passwordHash = await hashPassword(input.newPassword);
+  db
+    .update(users)
+    .set({ passwordHash, updatedAt: new Date().toISOString() })
+    .where(eq(users.id, user.id))
+    .run();
+
+  // سجل التغيير دون الهاش أبدًا (نفس أسلوب setupInitial)
+  logChange({
+    tx: db,
+    uuid: user.uuid,
+    tableName: "users",
+    operation: "update",
+    data: { id: user.id, passwordHash: "[REDACTED]" },
+    session,
+  });
+
+  logger.info(
+    `[auth] تغيير كلمة المرور للمستخدم #${user.id} في المحل ${session.storeId}`
+  );
+
+  return { success: true };
+}

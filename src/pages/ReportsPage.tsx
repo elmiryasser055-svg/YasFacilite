@@ -1,29 +1,29 @@
-// frontend/src/pages/ReportsPage.tsx
-// YasFacilite — صفحة التقارير (F5).
-// تقريران في تبويبات:
-//   1. تقرير الأرباح (reports:getProfitReport) — يحتاج reports.profitView
-//   2. الملخص الشهري (reports:getMonthlySummary) — متاح للجميع
-//
-// ملاحظة: التكلفة (costPrice) تُعرض فقط لمن يملك reports.costView.
-
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Activity,
+  AlertTriangle,
+  Banknote,
   BarChart3,
-  TrendingUp,
-  TrendingDown,
-  Wallet,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
-  XCircle,
   Clock,
   Package,
+  Percent,
   Receipt,
+  ShieldAlert,
+  TrendingUp,
+  UserX,
+  Users,
+  Wallet,
+  XCircle,
 } from "lucide-react";
+
+
 
 import { PageHeader } from "../components/layout/PageHeader";
 import {
-  Button,
   Label,
   Select,
   DataTable,
@@ -36,7 +36,21 @@ import {
 } from "../components/ui";
 import { useIpcQuery, useCan } from "../hooks";
 import { formatDzd, formatDate } from "../lib/format";
-import type { ProfitReport, MonthlySummary } from "../types/ipc";
+import type {
+  ProfitReport,
+  MonthlySummary,
+  YearTrend,
+  MonthTrendPoint,
+  OutstandingReport,
+  RiskCustomersResult,
+  TopProductsResult,
+  TopProduct,
+  TopCustomersResult,
+  TopCustomer,
+  StatusStat,
+  CustomerReceivable,
+  ReceivableSeverity,
+} from "../types/ipc";
 
 // ============================================================
 // Page
@@ -47,7 +61,7 @@ export function ReportsPage() {
   // الصلاحيات
   const canProfitView = useCan("reports.profitView");
 
-  // السنة الحالية افتراضيًا
+  // السنة/الشهر الحاليان افتراضيًا
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth() + 1;
 
@@ -56,22 +70,43 @@ export function ReportsPage() {
     return { value: y, label: String(y) };
   });
 
-  // تبويب افتراضي: تقرير الأرباح إن سُمح، وإلا الملخص الشهري
-  const [activeTab, setActiveTab] = useState(canProfitView ? "profit" : "monthly");
+  // التبويب الافتراضي: الملخص الشهري — قلب النشاط (التحصيل)
+  const [activeTab, setActiveTab] = useState("monthly");
 
   const tabs = [
-    {
-      id: "profit",
-      label: t("reports.profitReport"),
-      icon: <TrendingUp className="h-4 w-4" />,
-      disabled: !canProfitView,
-      children: null as React.ReactNode,
-    },
     {
       id: "monthly",
       label: t("reports.monthlySummary"),
       icon: <CalendarClock className="h-4 w-4" />,
       disabled: false,
+      children: null as React.ReactNode,
+    },
+    {
+      id: "trend",
+      label: t("reports.yearTrend"),
+      icon: <Activity className="h-4 w-4" />,
+      disabled: false,
+      children: null as React.ReactNode,
+    },
+    {
+      id: "outstanding",
+      label: t("reports.outstanding"),
+      icon: <AlertTriangle className="h-4 w-4" />,
+      disabled: false,
+      children: null as React.ReactNode,
+    },
+    {
+      id: "risk",
+      label: t("reports.riskCustomers"),
+      icon: <ShieldAlert className="h-4 w-4" />,
+      disabled: false,
+      children: null as React.ReactNode,
+    },
+    {
+      id: "profit",
+      label: t("reports.profitReport"),
+      icon: <TrendingUp className="h-4 w-4" />,
+      disabled: !canProfitView,
       children: null as React.ReactNode,
     },
   ];
@@ -80,7 +115,7 @@ export function ReportsPage() {
     <div className="space-y-5">
       <PageHeader
         title={t("reports.title")}
-        description={t("reports.profitReport")}
+        description={t("reports.pageDescription")}
         icon={<BarChart3 className="h-5 w-5" />}
       />
 
@@ -90,10 +125,6 @@ export function ReportsPage() {
         onChange={setActiveTab}
       />
 
-      {activeTab === "profit" && canProfitView && (
-        <ProfitReportSection yearOptions={yearOptions} defaultYear={currentYear} />
-      )}
-
       {activeTab === "monthly" && (
         <MonthlySummarySection
           yearOptions={yearOptions}
@@ -101,12 +132,731 @@ export function ReportsPage() {
           defaultMonth={currentMonth}
         />
       )}
+
+      {activeTab === "trend" && (
+        <YearTrendSection yearOptions={yearOptions} defaultYear={currentYear} />
+      )}
+
+      {activeTab === "outstanding" && (
+        <div className="space-y-6">
+          <OutstandingSection />
+          <ReceivablesByCustomerSection />
+        </div>
+      )}
+
+      {activeTab === "risk" && <RiskCustomersSection />}
+
+      {activeTab === "profit" && canProfitView && (
+        <ProfitReportSection yearOptions={yearOptions} defaultYear={currentYear} />
+      )}
     </div>
   );
 }
 
 // ============================================================
-// قسم تقرير الأرباح
+// قسم الملخص الشهري — التحصيل + تفصيل الحالات + فئات الاقتطاع
+// ============================================================
+function MonthlySummarySection({
+  yearOptions,
+  defaultYear,
+  defaultMonth,
+}: {
+  yearOptions: SelectOption[];
+  defaultYear: number;
+  defaultMonth: number;
+}) {
+  const { t } = useTranslation();
+  const [year, setYear] = useState<number>(defaultYear);
+  const [month, setMonth] = useState<number>(defaultMonth);
+
+  const monthOptions: SelectOption[] = Array.from({ length: 12 }, (_, i) => ({
+    value: i + 1,
+    label: monthLabel(i + 1, t),
+  }));
+
+  const { data, isLoading } = useIpcQuery(
+    "reports:getMonthlySummary",
+    { month, year },
+    { cacheKey: `reports:getMonthlySummary:${year}:${month}` }
+  );
+
+  const summary: MonthlySummary | undefined = data;
+
+  return (
+    <div className="space-y-4">
+      {/* فلتر الشهر + السنة */}
+      <Card>
+        <CardContent>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <Label>{t("reports.month")}</Label>
+              <Select
+                options={monthOptions}
+                value={month}
+                onChange={(e) => setMonth(Number(e.target.value))}
+              />
+            </div>
+            <div>
+              <Label>{t("reports.year")}</Label>
+              <Select
+                options={yearOptions}
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {isLoading && <SectionSkeleton rows={3} />}
+
+      {!isLoading && summary && (
+        <>
+          {/* بطاقات الإجماليات */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <SummaryCard
+              icon={<Wallet className="h-5 w-5" />}
+              label={t("reports.totalDue")}
+              value={formatDzd(summary.totalDue)}
+              hint={`${summary.totalCount} ${t("reports.installmentsCount")}`}
+              color="primary"
+            />
+            <SummaryCard
+              icon={<CheckCircle2 className="h-5 w-5" />}
+              label={t("reports.collected")}
+              value={formatDzd(summary.collected)}
+              hint={`${summary.collectionRate.toFixed(1)}%`}
+              color="success"
+            />
+            <SummaryCard
+              icon={<Clock className="h-5 w-5" />}
+              label={t("reports.status.pending")}
+              value={formatDzd(summary.pending)}
+              hint={`${summary.pendingCount} ${t("reports.count")}`}
+              color="warning"
+            />
+            <SummaryCard
+              icon={<XCircle className="h-5 w-5" />}
+              label={t("reports.status.rejected")}
+              value={formatDzd(summary.totalRejected)}
+              hint={`${summary.rejectedCount} ${t("reports.count")}`}
+              color="danger"
+            />
+          </div>
+
+          {/* نسبة التحصيل (مع فئات الاقتطاع) + تفصيل الحالات */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card>
+              <CardContent>
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+                      <Percent className="h-4 w-4" />
+                      {t("reports.collectionRate")}
+                    </div>
+                    <span
+                      className={"text-2xl font-bold " + rateColor(summary.collectionRate)}
+                    >
+                      {summary.collectionRate.toFixed(1)}%
+                    </span>
+                  </div>
+                  <RateBar rate={summary.collectionRate} />
+
+                  {summary.jourPrelBreakdown.map((b) => (
+                    <div key={b.jourPrel} className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[var(--text-muted)]">
+                          {t("reports.jourPrel")} J{b.jourPrel}
+                        </span>
+                        <span
+                          className={"font-semibold " + rateColor(b.collectionRate)}
+                        >
+                          {b.collectionRate.toFixed(1)}%
+                        </span>
+                      </div>
+                      <RateBar rate={b.collectionRate} />
+                      <div className="flex justify-between text-[11px] text-[var(--text-muted)]">
+                        <span>
+                          {t("reports.collected")}: {formatDzd(b.collected)}
+                        </span>
+                        <span>
+                          {t("reports.totalDue")}: {formatDzd(b.totalDue)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent>
+                <div className="mb-3 flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)]">
+                  <Activity className="h-4 w-4" />
+                  {t("reports.statusBreakdown")}
+                </div>
+                <StatusBreakdownList
+                  statuses={summary.statuses}
+                  totalDue={summary.totalDue}
+                  t={t}
+                />
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      )}
+
+      {!isLoading && summary && summary.totalAmount === 0 && (
+        <Card>
+          <CardContent>
+            <EmptyState
+              title={t("reports.noData")}
+              description={`${monthLabel(month, t)} ${year}`}
+              icon={<CalendarClock className="h-8 w-8" />}
+            />
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// قسم اتجاه السنة — رسم أعمدة 12 شهرًا + جدول تفصيلي
+// ============================================================
+function YearTrendSection({
+  yearOptions,
+  defaultYear,
+}: {
+  yearOptions: SelectOption[];
+  defaultYear: number;
+}) {
+  const { t } = useTranslation();
+  const [year, setYear] = useState<number>(defaultYear);
+
+  const { data, isLoading } = useIpcQuery(
+    "reports:getYearTrend",
+    { year },
+    { cacheKey: `reports:getYearTrend:${year}` }
+  );
+
+  const trend: YearTrend | undefined = data;
+  const months: MonthTrendPoint[] = trend?.months ?? [];
+
+  const yearDue = months.reduce((s, m) => s + m.totalDue, 0);
+  const yearCollected = months.reduce((s, m) => s + m.collected, 0);
+  const yearRate = yearDue > 0 ? (yearCollected / yearDue) * 100 : 0;
+
+  const columns: Column<MonthTrendPoint>[] = [
+    {
+      key: "month",
+      header: t("reports.month"),
+      sortValue: (m) => m.month,
+      render: (m) => (
+        <span className="font-medium text-[var(--text-primary)]">
+          {monthLabel(m.month, t)}
+        </span>
+      ),
+    },
+    {
+      key: "totalDue",
+      header: t("reports.totalDue"),
+      sortValue: (m) => m.totalDue,
+      align: "end",
+      render: (m) => (
+        <span className="text-[var(--text-primary)]">{formatDzd(m.totalDue)}</span>
+      ),
+    },
+    {
+      key: "collected",
+      header: t("reports.collected"),
+      sortValue: (m) => m.collected,
+      align: "end",
+      render: (m) => (
+        <span className="font-semibold text-[var(--color-success-600)]">
+          {formatDzd(m.collected)}
+        </span>
+      ),
+    },
+    {
+      key: "pending",
+      header: t("reports.status.pending"),
+      sortValue: (m) => m.pending,
+      align: "end",
+      render: (m) => (
+        <span className="text-[var(--color-warning-600)]">
+          {formatDzd(m.pending)}
+        </span>
+      ),
+    },
+    {
+      key: "collectionRate",
+      header: t("reports.collectionRate"),
+      sortValue: (m) => m.collectionRate,
+      align: "end",
+      render: (m) => (
+        <span className={"font-semibold " + rateColor(m.collectionRate)}>
+          {m.collectionRate.toFixed(1)}%
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {/* فلتر السنة */}
+      <Card>
+        <CardContent>
+          <div className="max-w-xs">
+            <Label>{t("reports.year")}</Label>
+            <Select
+              options={yearOptions}
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      {isLoading && <SectionSkeleton rows={3} />}
+
+      {!isLoading && (
+        <>
+          {/* الرسم البياني */}
+          <Card>
+            <CardContent>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)]">
+                  <Activity className="h-4 w-4" />
+                  {t("reports.yearTrend")}
+                </div>
+                <ChartLegend
+                  items={[
+                    { color: "bg-[var(--color-primary-600)] opacity-50", label: t("reports.legendDue") },
+                    { color: "bg-[var(--color-success-600)]", label: t("reports.legendCollected") },
+                  ]}
+                />
+              </div>
+              <MonthBars months={months} t={t} />
+            </CardContent>
+          </Card>
+
+          {/* الجدول التفصيلي */}
+          <DataTable<MonthTrendPoint>
+            columns={columns}
+            rows={months}
+            rowKey={(m) => m.month}
+            isLoading={isLoading}
+            loadingRows={6}
+            emptyTitle={t("reports.noData")}
+            emptyDescription={String(year)}
+            emptyIcon={<Activity className="h-8 w-8" />}
+            toolbar={
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--text-muted)]">
+                <span className="font-medium">{t("reports.yearTotals")}:</span>
+                <span>
+                  {t("reports.totalDue")}{" "}
+                  <b className="text-[var(--text-primary)]">{formatDzd(yearDue)}</b>
+                </span>
+                <span>
+                  {t("reports.collected")}{" "}
+                  <b className="text-[var(--color-success-600)]">
+                    {formatDzd(yearCollected)}
+                  </b>
+                </span>
+                <span>
+                  {t("reports.collectionRate")}{" "}
+                  <b className={rateColor(yearRate)}>{yearRate.toFixed(1)}%</b>
+                </span>
+              </div>
+            }
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// قسم المتأخرات — متأخر / مستحق هذا الشهر / قادم + أعمار الدين
+// ============================================================
+function OutstandingSection() {
+  const { t } = useTranslation();
+
+  const { data, isLoading } = useIpcQuery(
+    "reports:getOutstanding",
+    {},
+    { cacheKey: "reports:getOutstanding" }
+  );
+
+  const report: OutstandingReport | undefined = data;
+  const maxBucket = Math.max(...(report?.aging.map((b) => b.amount) ?? [0]), 0);
+
+  return (
+    <div className="space-y-4">
+      {isLoading && <SectionSkeleton rows={3} />}
+
+      {!isLoading && report && (
+        <>
+          {/* بطاقات الحالات */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <SummaryCard
+              icon={<AlertTriangle className="h-5 w-5" />}
+              label={t("reports.overdue")}
+              value={formatDzd(report.overdueAmount)}
+              hint={`${report.overdueCount} ${t("reports.count")}`}
+              color="danger"
+            />
+            <SummaryCard
+              icon={<CalendarClock className="h-5 w-5" />}
+              label={t("reports.dueThisMonth")}
+              value={formatDzd(report.dueThisMonthAmount)}
+              hint={`${report.dueThisMonthCount} ${t("reports.count")}`}
+              color="warning"
+            />
+            <SummaryCard
+              icon={<CalendarDays className="h-5 w-5" />}
+              label={t("reports.upcoming")}
+              value={formatDzd(report.upcomingAmount)}
+              hint={`${report.upcomingCount} ${t("reports.count")}`}
+              color="primary"
+            />
+          </div>
+
+          {/* أعمار المتأخرات */}
+          <Card>
+            <CardContent>
+              {report.overdueCount === 0 ? (
+                <EmptyState
+                  title={t("reports.noOutstanding")}
+                  description={t("reports.agingTitle")}
+                  icon={<CheckCircle2 className="h-8 w-8" />}
+                />
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)]">
+                    <AlertTriangle className="h-4 w-4" />
+                    {t("reports.agingTitle")}
+                  </div>
+                  {report.aging.map((b) => (
+                    <div key={b.bucket} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-sm">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[var(--text-secondary)]">
+                            {t(`reports.aging.b${bucketIndex(b.bucket)}`)}
+                          </span>
+                          <span className="rounded-full bg-[var(--bg-hover)] px-2 py-0.5 text-xs text-[var(--text-muted)]">
+                            {b.count} {t("reports.count")}
+                          </span>
+                        </div>
+                        <span className="font-semibold text-[var(--color-danger-600)]">
+                          {formatDzd(b.amount)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                        <div
+                          className="h-full rounded-full bg-[var(--color-danger-600)]"
+                          style={{
+                            width: `${
+                              maxBucket > 0 ? (b.amount / maxBucket) * 100 : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// المتأخرات حسب الزبون — تجميع الأقساط المتأخرة (محجوبة + فائتة)
+// لكل زبون: أسوأ حالة، عدد الأقساط، المبلغ، أقدم استحقاق
+// ============================================================
+function ReceivablesByCustomerSection() {
+  const { t } = useTranslation();
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
+
+  const { data, isLoading } = useIpcQuery(
+    "reports:getReceivablesByCustomer",
+    { page, pageSize },
+    { cacheKey: `reports:getReceivablesByCustomer:${page}` }
+  );
+
+  const result = data;
+  const items: CustomerReceivable[] = result?.items ?? [];
+  const totalCustomers: number = result?.total ?? 0;
+  const totalPages: number = result?.totalPages ?? 1;
+
+  const pageOptions: SelectOption[] = Array.from({ length: totalPages }, (_, i) => ({
+    value: i + 1,
+    label: `${i + 1} / ${totalPages}`,
+  }));
+
+  // شارة أسوأ حالة — يعاد استخدام تسميات الحالات الموجودة لديك
+  const severityMeta: Record<ReceivableSeverity, { label: string; className: string }> = {
+    account_closed: {
+      label: t("reports.status.account_closed"),
+      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
+    },
+    opposition: {
+      label: t("reports.status.opposition"),
+      className: "text-[var(--color-warning-600)] bg-[var(--color-warning-100)]",
+    },
+    rejected: {
+      label: t("reports.status.rejected"),
+      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
+    },
+    missed: {
+      label: t("reports.status.pending"),
+      className: "text-[var(--color-primary-600)] bg-[var(--color-primary-100)]",
+    },
+  };
+
+  const columns: Column<CustomerReceivable>[] = [
+    {
+      key: "customerName",
+      header: t("reports.customer"),
+      sortValue: (c) => c.customerName,
+      render: (c) => (
+        <div className="flex items-center gap-2">
+          <Users className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <span className="font-medium text-[var(--text-primary)]">{c.customerName}</span>
+        </div>
+      ),
+    },
+    {
+      key: "ccp",
+      header: "CCP",
+      sortValue: (c) => c.ccp,
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">
+          {c.ccp}/{c.ccpKey}
+        </span>
+      ),
+    },
+    {
+      key: "worstSeverity",
+      header: t("reports.statusBreakdown"),
+      sortValue: (c) => c.worstSeverity,
+      render: (c) => (
+        <span
+          className={
+            "rounded-full px-2 py-0.5 text-xs " +
+            severityMeta[c.worstSeverity].className
+          }
+        >
+          {severityMeta[c.worstSeverity].label}
+        </span>
+      ),
+    },
+    {
+      key: "totalCount",
+      header: t("reports.installmentsCount"),
+      sortValue: (c) => c.totalCount,
+      align: "end",
+      render: (c) => (
+        <span className="text-sm text-[var(--text-secondary)]">{c.totalCount}</span>
+      ),
+    },
+    {
+      key: "totalAmount",
+      header: t("reports.totalDue"),
+      sortValue: (c) => c.totalAmount,
+      align: "end",
+      render: (c) => (
+        <span className="font-semibold text-[var(--color-danger-600)]">
+          {formatDzd(c.totalAmount)}
+        </span>
+      ),
+    },
+    {
+      key: "oldestDueDate",
+      header: t("reports.lastIssue"),
+      sortValue: (c) => c.oldestDueDate ?? "",
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">
+          {c.oldestDueDate ? formatDate(c.oldestDueDate) : "—"}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {/* فلتر الصفحة — نفس نمط بطاقات الفلاتر أعلاه */}
+      <Card>
+        <CardContent>
+          <div className="max-w-xs">
+            <Label>{t("reports.receivables.page")}</Label>
+            <Select
+              options={pageOptions}
+              value={page}
+              onChange={(e) => setPage(Number(e.target.value))}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <DataTable<CustomerReceivable>
+        columns={columns}
+        rows={items}
+        rowKey={(c) => c.customerId}
+        isLoading={isLoading}
+        loadingRows={6}
+        emptyTitle={t("reports.noOutstanding")}
+        emptyDescription={t("reports.noData")}
+        emptyIcon={<AlertTriangle className="h-8 w-8" />}
+        toolbar={
+          <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
+            <Users className="h-4 w-4" />
+            <span>
+              {totalCustomers} {t("reports.customer")}
+            </span>
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+// ============================================================
+// قسم زبائن الخطر — تكرار رفض/معارضة/حساب مغلق خلال الفترة
+// ============================================================
+function RiskCustomersSection() {
+  const { t } = useTranslation();
+  const [months, setMonths] = useState<number>(3);
+
+  const monthsOptions: SelectOption[] = [3, 6, 12].map((m) => ({
+    value: m,
+    label: t("reports.lastNMonths", { count: m }),
+  }));
+
+  const { data, isLoading } = useIpcQuery(
+    "reports:getRiskCustomers",
+    { months },
+    { cacheKey: `reports:getRiskCustomers:${months}` }
+  );
+
+  const result: RiskCustomersResult | undefined = data;
+  const items: RiskCustomersResult["items"] = result?.items ?? [];
+
+  const columns: Column<RiskCustomersResult["items"][number]>[] = [
+    {
+      key: "name",
+      header: t("reports.customer"),
+      sortValue: (c) => c.name,
+      render: (c) => (
+        <div className="flex items-center gap-2">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--color-warning-600)]" />
+          <span className="font-medium text-[var(--text-primary)]">{c.name}</span>
+        </div>
+      ),
+    },
+    {
+      key: "ccp",
+      header: "CCP",
+      sortValue: (c) => c.ccp,
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">{c.ccp}</span>
+      ),
+    },
+    {
+      key: "rejectedCount",
+      header: t("reports.status.rejected"),
+      sortValue: (c) => c.rejectedCount,
+      align: "end",
+      render: (c) => (
+        <span className="text-[var(--color-danger-600)]">{c.rejectedCount}</span>
+      ),
+    },
+    {
+      key: "oppositionCount",
+      header: t("reports.status.opposition"),
+      sortValue: (c) => c.oppositionCount,
+      align: "end",
+      render: (c) => (
+        <span className="text-[var(--color-warning-600)]">{c.oppositionCount}</span>
+      ),
+    },
+    {
+      key: "accountClosedCount",
+      header: t("reports.status.account_closed"),
+      sortValue: (c) => c.accountClosedCount,
+      align: "end",
+      render: (c) => (
+        <span className="text-[var(--color-danger-600)]">{c.accountClosedCount}</span>
+      ),
+    },
+    {
+      key: "totalAmount",
+      header: t("reports.totalDue"),
+      sortValue: (c) => c.totalAmount,
+      align: "end",
+      render: (c) => (
+        <span className="font-semibold text-[var(--color-danger-600)]">
+          {formatDzd(c.totalAmount)}
+        </span>
+      ),
+    },
+    {
+      key: "lastIssueDate",
+      header: t("reports.lastIssue"),
+      sortValue: (c) => c.lastIssueDate ?? "",
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">
+          {c.lastIssueDate ? formatDate(c.lastIssueDate) : "—"}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardContent>
+          <div className="max-w-xs">
+            <Label>{t("reports.monthsBack")}</Label>
+            <Select
+              options={monthsOptions}
+              value={months}
+              onChange={(e) => setMonths(Number(e.target.value))}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <DataTable<RiskCustomersResult["items"][number]>
+        columns={columns}
+        rows={items}
+        rowKey={(c) => c.customerId}
+        isLoading={isLoading}
+        loadingRows={6}
+        emptyTitle={t("reports.noRiskCustomers")}
+        emptyDescription={t("reports.riskHint")}
+        emptyIcon={<Users className="h-8 w-8" />}
+        toolbar={
+          <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
+            <Users className="h-4 w-4" />
+            <span>
+              {items.length} {t("reports.customer")}
+            </span>
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+// ============================================================
+// قسم تقرير الأرباح (موسّع: + الأكثر مبيعًا + الزبائن الأكثر شراءً)
 // ============================================================
 function ProfitReportSection({
   yearOptions,
@@ -154,7 +904,7 @@ function ProfitReportSection({
           />
           {canCostView && (
             <SummaryCard
-              icon={<TrendingDown className="h-5 w-5" />}
+              icon={<TrendingUp className="h-5 w-5 rotate-180" />}
               label={t("reports.totalCost")}
               value={formatDzd(report.totalCost)}
               color="warning"
@@ -175,6 +925,12 @@ function ProfitReportSection({
         isLoading={isLoading}
         canCostView={canCostView}
       />
+
+      {/* الأكثر مبيعًا + الزبائن الأكثر شراءً */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <TopProductsCard year={year} />
+        <TopCustomersCard year={year} />
+      </div>
     </div>
   );
 }
@@ -280,123 +1036,197 @@ function ProfitItemsTable({
   );
 }
 
-// ============================================================
-// قسم الملخص الشهري
-// ============================================================
-function MonthlySummarySection({
-  yearOptions,
-  defaultYear,
-  defaultMonth,
-}: {
-  yearOptions: SelectOption[];
-  defaultYear: number;
-  defaultMonth: number;
-}) {
+function TopProductsCard({ year }: { year: number }) {
   const { t } = useTranslation();
-  const [year, setYear] = useState<number>(defaultYear);
-  const [month, setMonth] = useState<number>(defaultMonth);
-
-  const monthOptions: SelectOption[] = Array.from({ length: 12 }, (_, i) => ({
-    value: i + 1,
-    label: monthLabel(i + 1, t),
-  }));
+  const canCostView = useCan("reports.costView");
 
   const { data, isLoading } = useIpcQuery(
-    "reports:getMonthlySummary",
-    { month, year },
-    { cacheKey: `reports:getMonthlySummary:${year}:${month}` }
+    "reports:getTopProducts",
+    { year, limit: 10 },
+    { cacheKey: `reports:getTopProducts:${year}` }
   );
 
-  const summary: MonthlySummary | undefined = data;
+  const result: TopProductsResult | undefined = data;
+  const items: TopProduct[] = result?.items ?? [];
+
+  const columns: Column<TopProduct>[] = [
+    {
+      key: "rank",
+      header: t("reports.rank"),
+      sortValue: (p) => p.rank,
+      render: (p) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">{p.rank}</span>
+      ),
+    },
+    {
+      key: "productName",
+      header: t("reports.product"),
+      sortValue: (p) => p.productName,
+      render: (p) => (
+        <div className="flex items-center gap-2">
+          <Package className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <span className="font-medium text-[var(--text-primary)]">{p.productName}</span>
+        </div>
+      ),
+    },
+    {
+      key: "itemsCount",
+      header: t("reports.itemsCount"),
+      sortValue: (p) => p.itemsCount,
+      align: "end",
+      render: (p) => (
+        <span className="text-sm text-[var(--text-secondary)]">{p.itemsCount}</span>
+      ),
+    },
+    {
+      key: "totalSelling",
+      header: t("reports.sellingPrice"),
+      sortValue: (p) => p.totalSelling,
+      align: "end",
+      render: (p) => (
+        <span className="font-semibold text-[var(--text-primary)]">
+          {formatDzd(p.totalSelling)}
+        </span>
+      ),
+    },
+  ];
+
+  if (canCostView) {
+    columns.push({
+      key: "totalCost",
+      header: t("reports.costPrice"),
+      sortValue: (p) => p.totalCost ?? 0,
+      align: "end",
+      render: (p) => (
+        <span className="text-sm text-[var(--text-secondary)]">
+          {p.totalCost != null ? formatDzd(p.totalCost) : "—"}
+        </span>
+      ),
+    });
+    columns.push({
+      key: "totalProfit",
+      header: t("reports.profit"),
+      sortValue: (p) => p.totalProfit ?? 0,
+      align: "end",
+      render: (p) => (
+        <span
+          className={
+            "font-semibold " +
+            ((p.totalProfit ?? 0) >= 0
+              ? "text-[var(--color-success-600)]"
+              : "text-[var(--color-danger-600)]")
+          }
+        >
+          {p.totalProfit != null ? formatDzd(p.totalProfit) : "—"}
+        </span>
+      ),
+    });
+  }
 
   return (
-    <div className="space-y-4">
-      {/* فلتر الشهر + السنة */}
-      <Card>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <Label>{t("reports.month")}</Label>
-              <Select
-                options={monthOptions}
-                value={month}
-                onChange={(e) => setMonth(Number(e.target.value))}
-              />
-            </div>
-            <div>
-              <Label>{t("reports.year")}</Label>
-              <Select
-                options={yearOptions}
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-              />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* بطاقات الملخص */}
-      {summary && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <SummaryCard
-            icon={<CheckCircle2 className="h-5 w-5" />}
-            label={t("reports.totalDeducted")}
-            value={formatDzd(summary.totalDeducted)}
-            color="success"
-          />
-          <SummaryCard
-            icon={<XCircle className="h-5 w-5" />}
-            label={t("reports.totalRejected")}
-            value={String(summary.totalRejected)}
-            color="danger"
-          />
-          <SummaryCard
-            icon={<Clock className="h-5 w-5" />}
-            label={t("reports.totalPending")}
-            value={String(summary.totalPending)}
-            color="warning"
-          />
-          <SummaryCard
-            icon={<Wallet className="h-5 w-5" />}
-            label={t("reports.totalAmount")}
-            value={formatDzd(summary.totalAmount)}
-            color="primary"
-          />
+    <DataTable<TopProduct>
+      columns={columns}
+      rows={items}
+      rowKey={(p) => `${p.rank}-${p.productName}`}
+      isLoading={isLoading}
+      loadingRows={5}
+      emptyTitle={t("reports.noData")}
+      emptyDescription={String(year)}
+      emptyIcon={<Package className="h-8 w-8" />}
+      toolbar={
+        <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
+          <Package className="h-4 w-4" />
+          <span>{t("reports.topProducts")}</span>
         </div>
-      )}
+      }
+    />
+  );
+}
 
-      {isLoading && (
-        <Card>
-          <CardContent>
-            <div className="space-y-2">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="h-16 animate-pulse-soft rounded-xl bg-[var(--bg-hover)]"
-                />
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+function TopCustomersCard({ year }: { year: number }) {
+  const { t } = useTranslation();
 
-      {!isLoading && summary && summary.totalAmount === 0 && (
-        <Card>
-          <CardContent>
-            <EmptyState
-              title={t("reports.noData")}
-              description={`${monthLabel(month, t)} ${year}`}
-              icon={<CalendarClock className="h-8 w-8" />}
-            />
-          </CardContent>
-        </Card>
-      )}
-    </div>
+  const { data, isLoading } = useIpcQuery(
+    "reports:getTopCustomers",
+    { year, limit: 10 },
+    { cacheKey: `reports:getTopCustomers:${year}` }
+  );
+
+  const result: TopCustomersResult | undefined = data;
+  const items: TopCustomer[] = result?.items ?? [];
+
+  const columns: Column<TopCustomer>[] = [
+    {
+      key: "rank",
+      header: t("reports.rank"),
+      sortValue: (c) => c.rank,
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">{c.rank}</span>
+      ),
+    },
+    {
+      key: "name",
+      header: t("reports.customer"),
+      sortValue: (c) => c.name,
+      render: (c) => (
+        <div className="flex items-center gap-2">
+          <Users className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <span className="font-medium text-[var(--text-primary)]">{c.name}</span>
+        </div>
+      ),
+    },
+    {
+      key: "ccp",
+      header: "CCP",
+      sortValue: (c) => c.ccp,
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">{c.ccp}</span>
+      ),
+    },
+    {
+      key: "itemsCount",
+      header: t("reports.itemsCount"),
+      sortValue: (c) => c.itemsCount,
+      align: "end",
+      render: (c) => (
+        <span className="text-sm text-[var(--text-secondary)]">{c.itemsCount}</span>
+      ),
+    },
+    {
+      key: "totalSelling",
+      header: t("reports.totalRevenue"),
+      sortValue: (c) => c.totalSelling,
+      align: "end",
+      render: (c) => (
+        <span className="font-semibold text-[var(--text-primary)]">
+          {formatDzd(c.totalSelling)}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <DataTable<TopCustomer>
+      columns={columns}
+      rows={items}
+      rowKey={(c) => `${c.rank}-${c.customerId}`}
+      isLoading={isLoading}
+      loadingRows={5}
+      emptyTitle={t("reports.noData")}
+      emptyDescription={String(year)}
+      emptyIcon={<Users className="h-8 w-8" />}
+      toolbar={
+        <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
+          <Users className="h-4 w-4" />
+          <span>{t("reports.topCustomers")}</span>
+        </div>
+      }
+    />
   );
 }
 
 // ============================================================
-// Helpers
+// مكونات مساعدة — Cards / Bars / Legend / Skeleton
 // ============================================================
 type SummaryColor = "primary" | "success" | "warning" | "danger";
 
@@ -404,11 +1234,13 @@ function SummaryCard({
   icon,
   label,
   value,
+  hint,
   color,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
+  hint?: string;
   color: SummaryColor;
 }) {
   const colorClass: Record<SummaryColor, string> = {
@@ -427,11 +1259,228 @@ function SummaryCard({
           <div className="min-w-0">
             <p className="truncate text-xs text-[var(--text-muted)]">{label}</p>
             <p className="truncate text-xl font-bold text-[var(--text-primary)]">{value}</p>
+            {hint && (
+              <p className="truncate text-[11px] text-[var(--text-muted)]">{hint}</p>
+            )}
           </div>
         </div>
       </CardContent>
     </Card>
   );
+}
+
+// شريط نسبة التحصيل
+function RateBar({ rate }: { rate: number }) {
+  const clamped = Math.min(100, Math.max(0, rate));
+  return (
+    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+      <div
+        className="h-full rounded-full bg-[var(--color-success-600)]"
+        style={{ width: `${clamped}%` }}
+      />
+    </div>
+  );
+}
+
+// قائمة تفصيل الحالات — مقدار كل حالة من الإجمالي المستحق
+function StatusBreakdownList({
+  statuses,
+  totalDue,
+  t,
+}: {
+  statuses: StatusStat[];
+  totalDue: number;
+  t: ReturnType<typeof useTranslation>["t"];
+}) {
+  const meta = statusMeta(t);
+  const active = statuses
+    .filter((s) => s.count > 0)
+    .sort((a, b) => b.amount - a.amount);
+
+  if (active.length === 0) {
+    return (
+      <p className="py-4 text-center text-sm text-[var(--text-muted)]">
+        {t("reports.noData")}
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {active.map((s) => {
+        const m = meta[s.status];
+        if (!m) return null;
+        const w = totalDue > 0 ? Math.min(100, (s.amount / totalDue) * 100) : 0;
+        return (
+          <div key={s.status} className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <div className="flex items-center gap-2">
+                {m.icon}
+                <span className="text-[var(--text-secondary)]">{m.label}</span>
+                <span className="rounded-full bg-[var(--bg-hover)] px-2 py-0.5 text-xs text-[var(--text-muted)]">
+                  {s.count} {t("reports.count")}
+                </span>
+              </div>
+              <span className="font-semibold text-[var(--text-primary)]">
+                {formatDzd(s.amount)}
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+              <div className={"h-full rounded-full " + m.bar} style={{ width: `${w}%` }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// رسم أعمدة CSS — مستحق مقابل محصّل لكل شهر (LTR حتى يبقى الترتيب زمنيًا)
+function MonthBars({
+  months,
+  t,
+}: {
+  months: MonthTrendPoint[];
+  t: ReturnType<typeof useTranslation>["t"];
+}) {
+  const max = Math.max(...months.map((m) => Math.max(m.totalDue, m.collected)), 1);
+
+  return (
+    <div className="flex items-end gap-1 sm:gap-2" dir="ltr">
+      {months.map((m) => {
+        const dueH =
+          m.totalDue > 0
+            ? Math.max(3, Math.round((m.totalDue / max) * 100))
+            : 0;
+        const colH =
+          m.collected > 0
+            ? Math.max(3, Math.round((m.collected / max) * 100))
+            : 0;
+        return (
+          <div key={m.month} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+            <div
+              className="flex h-40 w-full items-end justify-center gap-0.5"
+              title={`${monthLabel(m.month, t)} — ${t("reports.legendDue")}: ${formatDzd(
+                m.totalDue
+              )} | ${t("reports.legendCollected")}: ${formatDzd(m.collected)}`}
+            >
+              <div
+                className="w-2.5 rounded-t bg-[var(--color-primary-600)] opacity-50 sm:w-3"
+                style={{ height: `${dueH}%` }}
+              />
+              <div
+                className="w-2.5 rounded-t bg-[var(--color-success-600)] sm:w-3"
+                style={{ height: `${colH}%` }}
+              />
+            </div>
+            <span className="text-[10px] text-[var(--text-muted)]">{m.month}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChartLegend({
+  items,
+}: {
+  items: { color: string; label: string }[];
+}) {
+  return (
+    <div className="flex items-center gap-4">
+      {items.map((i) => (
+        <div
+          key={i.label}
+          className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]"
+        >
+          <span className={"h-2.5 w-2.5 rounded-full " + i.color} />
+          <span>{i.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// هيكل تحميل موحّد للأقسام
+function SectionSkeleton({ rows }: { rows: number }) {
+  return (
+    <Card>
+      <CardContent>
+        <div className="space-y-2">
+          {Array.from({ length: rows }, (_, i) => (
+            <div
+              key={i}
+              className="h-16 animate-pulse-soft rounded-xl bg-[var(--bg-hover)]"
+            />
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ============================================================
+// Helpers
+// ============================================================
+
+// ميتاداتا حالات القسط — أيقونة/تسمية/لون الشريط
+function statusMeta(t: ReturnType<typeof useTranslation>["t"]): Record<
+  string,
+  { icon: React.ReactNode; label: string; bar: string }
+> {
+  return {
+    deducted: {
+      icon: <CheckCircle2 className="h-4 w-4 text-[var(--color-success-600)]" />,
+      label: t("reports.status.deducted"),
+      bar: "bg-[var(--color-success-600)]",
+    },
+    manual_paid: {
+      icon: <Banknote className="h-4 w-4 text-[var(--color-success-600)]" />,
+      label: t("reports.status.manual_paid"),
+      bar: "bg-[var(--color-success-600)]",
+    },
+    pending: {
+      icon: <Clock className="h-4 w-4 text-[var(--color-warning-600)]" />,
+      label: t("reports.status.pending"),
+      bar: "bg-[var(--color-warning-600)]",
+    },
+    rejected: {
+      icon: <XCircle className="h-4 w-4 text-[var(--color-danger-600)]" />,
+      label: t("reports.status.rejected"),
+      bar: "bg-[var(--color-danger-600)]",
+    },
+    opposition: {
+      icon: <ShieldAlert className="h-4 w-4 text-[var(--color-warning-600)]" />,
+      label: t("reports.status.opposition"),
+      bar: "bg-[var(--color-warning-600)]",
+    },
+    account_closed: {
+      icon: <UserX className="h-4 w-4 text-[var(--color-danger-600)]" />,
+      label: t("reports.status.account_closed"),
+      bar: "bg-[var(--color-danger-600)]",
+    },
+  };
+}
+
+// لون نسبة التحصيل حسب الأداء
+function rateColor(rate: number): string {
+  if (rate >= 80) return "text-[var(--color-success-600)]";
+  if (rate >= 50) return "text-[var(--color-warning-600)]";
+  return "text-[var(--color-danger-600)]";
+}
+
+// "1-30" → 1، "90+" → 4 (لمفاتيح i18n)
+function bucketIndex(bucket: string): number {
+  switch (bucket) {
+    case "1-30":
+      return 1;
+    case "31-60":
+      return 2;
+    case "61-90":
+      return 3;
+    default:
+      return 4;
+  }
 }
 
 function monthLabel(month: number, t: ReturnType<typeof useTranslation>["t"]): string {

@@ -1,12 +1,3 @@
-// backend/modules/print/print.service.ts
-// جلب بيانات نموذج DEMANDE DE PRELEVEMENT SUR COMPTE CCP لطباعته.
-//
-// القناة: print:getPrelevementData
-// المدخل: contractItemId (البند الذي نطبع نموذج اقتطاعه)
-// المخرج: بيانات النموذج (الزبون + المحل + خطة الأقساط + المرجع).
-//
-// النموذج المطبوع رسمي (فرنسي) ولا يتبع لغة الواجهة — يبقى LTR دائمًا.
-// التواريخ تُعرض بصيغة dd-mm-yyyy (متّفق عليها مع Algérie Poste في النموذج الأصلي).
 
 import { eq, and, isNull } from "drizzle-orm";
 import { getDb } from "../../lib/db";
@@ -14,6 +5,7 @@ import {
   contractItems,
   contracts,
   customers,
+  categories,
   stores,
 } from "../../../db/schema";
 import { NotFoundError } from "../../middleware/errors";
@@ -28,11 +20,14 @@ export interface PrelevementData {
   // الزبون
   nom: string;
   prenom: string;
+  beneficiaire: string; // الاسم الكامل للزبون المستفيد (nom + prenom) — تستهلكه PrintPage و PrelevementPrintModal
   ccpA: string;
   cleA: string;
-  // المحل
+  // المُستفِد (المحل أو الفئة — حسب توجيه البند)
   ccpB: string;
   cleB: string;
+  // فئة الاقتطاع — null إن كان البند على حساب المحل مباشرة
+  categoryName: string | null;
   // خطة الأقساط
   jourPrel: 10 | 30;
   ddebut: string;       // dd-mm-yyyy (display)
@@ -113,7 +108,7 @@ export async function getPrelevementData(
     throw new NotFoundError("الزبون غير موجود.");
   }
 
-  // 4. المحل (لـ ccpB + cleB + اسم المحل للتوقيع)
+  // 4. المحل (اسمه للتوقيع + حسابه الافتراضي عند غياب الفئة)
   const store = db
     .select()
     .from(stores)
@@ -124,6 +119,30 @@ export async function getPrelevementData(
   if (!store) {
     throw new NotFoundError("المحل غير موجود.");
   }
+
+  // 4.5 (جديد — الفئات) فئة البند إن وُجدت
+  //     حتى الموقوفة تُطبَع على حسابها: البند ارتبط بها وقت الإنشاء،
+  //     وإيقافها يمنع البنود الجديدة فقط. الفئة المحذوفة ناعمًا لا
+  //     تصل أصلًا (isNull(deletedAt)) → fallback للمحل.
+  let category: typeof categories.$inferSelect | null = null;
+  if (item.categoryId != null) {
+    category = db
+      .select()
+      .from(categories)
+      .where(
+        and(
+          eq(categories.id, item.categoryId),
+          eq(categories.storeId, session.storeId),
+          isNull(categories.deletedAt)
+        )
+      )
+      .limit(1)
+      .all()[0] ?? null;
+  }
+
+  // توجيه الاستقطاع: فئة → حسابها، لا فئة → حساب المحل
+  const ccpB = category ? category.ccpAccount : store.ccp;
+  const cleB = category ? category.ccpKey : store.ccpKey;
 
   // 5. تحويل التاريخ ddebut من ISO إلى dd-mm-yyyy
   //    (item.ddebut مُخزّن بصيغة ISO yyyy-mm-dd — انظر contracts.service.ts)
@@ -142,10 +161,12 @@ export async function getPrelevementData(
   return {
     nom,
     prenom,
+    beneficiaire: `${nom} ${prenom}`,
     ccpA: customer.ccp,
     cleA: customer.ccpKey,
-    ccpB: store.ccp,
-    cleB: store.ccpKey,
+    ccpB,
+    cleB,
+    categoryName: category?.name ?? null,
     jourPrel: item.jourPrel as 10 | 30,
     ddebut: ddebutDisplay,
     montant: item.amount,

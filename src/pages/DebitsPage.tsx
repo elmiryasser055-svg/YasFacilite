@@ -1,18 +1,3 @@
-// frontend/src/pages/DebitsPage.tsx
-// YasFacilite — صفحة الاقتطاعات الشهرية (F4).
-// قلب الدورة الشهرية: عرض أقساط شهر+سنة+فئة، تصدير ETAT BALAYAGE،
-// استيراد RETOUR، تحديث حالات الأقساط يدويًا.
-//
-// قنوات IPC:
-//   - debits:getMonthly          → أقساط شهر (paginated)
-//   - debits:exportBalayage        → تصدير xlsx (dialog.showSaveDialog داخليًا)
-//   - debits:importRetour          → استيراد ملف RETOUR (يحتاج filePath)
-//   - dialog:openRetourFile        → حوار اختيار ملف RETOUR (يُرجع المسار)
-//   - debits:updateStatus          → تحديث حالة قسط يدويًا
-//
-// الصلاحيات: debits.exportBalayage / debits.importRetour
-// الرؤية (getMonthly/updateStatus) لكل الأدوار.
-
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-hot-toast";
@@ -28,9 +13,12 @@ import {
   Receipt,
   TrendingUp,
   ChevronDown,
+  Scissors,
+  Undo2,
 } from "lucide-react";
 
 import { PageHeader } from "../components/layout/PageHeader";
+import { categoryCcpLabel } from "../components/contracts/CategorySelect";
 import {
   Button,
   Label,
@@ -50,7 +38,11 @@ import {
   useCan,
 } from "../hooks";
 import { formatDzd, formatDate } from "../lib/format";
-import type { Installment, InstallmentStatus, JourPrel } from "../types";
+import type {
+  CategoryResult,
+  Installment,
+  InstallmentStatus,
+} from "../types";
 
 // ============================================================
 // Constants
@@ -64,6 +56,9 @@ const STATUS_OPTIONS: InstallmentStatus[] = [
   "account_closed",
   "manual_paid",
 ];
+// حدود التقسيم — مطابقة لـ splitInstallmentSchema في الـ backend
+const MIN_PARTS = 2;
+const MAX_PARTS = 10;
 
 // ============================================================
 // Page — DebitsPage
@@ -75,35 +70,58 @@ export function DebitsPage() {
   // صلاحيات
   const canExport = useCan("debits.exportBalayage");
   const canImport = useCan("debits.importRetour");
+  // تقسيم/إلغاء تقسيم الأقساط — المالك دائمًا، ولغيره بمنح صريح
+  const canSplit = useCan("debits.split");
 
-  // فلترة الشهر/السنة/الفئة — قيم افتراضية: الشهر الحالي
+  // فلترة الشهر/السنة/الفئة — قيم افتراضية: الشهر الحالي + كل الفئات
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
 
   const [month, setMonth] = useState<number>(currentMonth);
   const [year, setYear] = useState<number>(currentYear);
-  const [jourPrel, setJourPrel] = useState<JourPrel>(10);
+  // فلتر الفئة — الفئات تُجلب من قاعدة البيانات: 0 = كل الفئات
+  const [categoryFilter, setCategoryFilter] = useState<number>(0);
   const [page, setPage] = useState(1);
 
   // إعادة الترقيم عند تغيير الفلترة
   useEffect(() => {
     setPage(1);
-  }, [month, year, jourPrel]);
+  }, [month, year, categoryFilter]);
 
   // مفتاح الكاش يتضمن كل الفلترة
-  const cacheKey = `debits:getMonthly:${year}:${month}:${jourPrel}:${page}`;
+  const cacheKey = `debits:getMonthly:${year}:${month}:${categoryFilter}:${page}`;
 
   const { data, isLoading, isFetching, error, refetch } = useIpcQuery(
     "debits:getMonthly",
-    { month, year, jourPrel, page, pageSize: PAGE_SIZE },
+    { month, year, categoryId: categoryFilter > 0 ? categoryFilter : undefined, page, pageSize: PAGE_SIZE },
     { cacheKey }
   );
 
   const items = data?.items ?? [];
 
+  // فئات الاقتطاع — تُجلب من قاعدة البيانات (سجّلها المستخدم في
+  // التسجيل الأولي أو الإعدادات). لكل فئة حساب CCP خاص يستقبل
+  // اقتطاعات بنودها — نعرضها أسفل الفلترة للتذكير بوجهات الاستقطاع.
+  const { data: categoriesData } = useIpcQuery(
+    "categories:list",
+    null as never,
+    { cacheKey: "categories:list:all" }
+  );
+  const categories = (categoriesData ?? []) as CategoryResult[];
+  const activeCategories = useMemo(
+    () => categories.filter((c) => c.isActive),
+    [categories]
+  );
+
   // إحصائيات محسوبة client-side من items الحالية
   const stats = useMemo(() => computeStats(items), [items]);
+
+  // اسم الفئة المفلترة (للوصف العلوي) — من قاعدة البيانات
+  const filteredCategoryName =
+    categoryFilter > 0
+      ? categories.find((c) => c.id === categoryFilter)?.name
+      : null;
 
   // ============================================================
   // Mutations
@@ -127,7 +145,7 @@ export function DebitsPage() {
       setImportSummary(res);
       toast.success(t("debits.importSuccess"));
       // إعادة جلب الأقساط بعد الاستيراد (الحالات تغيّرت)
-      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${jourPrel}`);
+      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${categoryFilter}`);
     },
     onError: (err) => toast.error(translateError(err, t)),
   });
@@ -136,14 +154,40 @@ export function DebitsPage() {
   const updateStatusMutation = useIpcMutation("debits:updateStatus", {
     onSuccess: () => {
       toast.success(t("debits.updateStatus"));
-      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${jourPrel}`);
+      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${categoryFilter}`);
       setStatusEditTarget(null);
+    },
+    onError: (err) => toast.error(translateError(err, t)),
+  });
+
+  // تقسيم قسط
+  const splitMutation = useIpcMutation("debits:splitInstallment", {
+    onSuccess: (res) => {
+      toast.success(t("debits.splitSuccess", { parts: res.parts }));
+      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${categoryFilter}`);
+      setSplitTarget(null);
+    },
+    onError: (err) => toast.error(translateError(err, t)),
+  });
+
+  // إلغاء تقسيم
+  const unsplitMutation = useIpcMutation("debits:unsplitInstallment", {
+    onSuccess: (res) => {
+      toast.success(
+        t("debits.unsplitSuccess", { amount: formatDzd(res.restoredAmount) })
+      );
+      invalidateIpcQueryPrefix(`debits:getMonthly:${year}:${month}:${categoryFilter}`);
+      setUnsplitTarget(null);
     },
     onError: (err) => toast.error(translateError(err, t)),
   });
 
   // نافذة تحديث الحالة
   const [statusEditTarget, setStatusEditTarget] = useState<Installment | null>(null);
+  // نافذة تقسيم قسط
+  const [splitTarget, setSplitTarget] = useState<Installment | null>(null);
+  // تأكيد إلغاء تقسيم (الهدف: الأصل أو أي جزء)
+  const [unsplitTarget, setUnsplitTarget] = useState<Installment | null>(null);
   // ملخص استيراد RETOUR
   const [importSummary, setImportSummary] = useState<RetourImportSummary | null>(null);
 
@@ -151,7 +195,11 @@ export function DebitsPage() {
   // Handlers
   // ============================================================
   async function handleExport() {
-    await exportMutation.mutateAsync({ month, year, jourPrel });
+    await exportMutation.mutateAsync({
+      month,
+      year,
+      categoryId: categoryFilter > 0 ? categoryFilter : undefined,
+    });
   }
 
   async function handleImportRetour() {
@@ -192,7 +240,7 @@ export function DebitsPage() {
     <div className="space-y-5">
       <PageHeader
         title={t("debits.title")}
-        description={`${monthLabel(month, t)} ${year} — ${jourPrel === 10 ? t("debits.jourPrel10") : t("debits.jourPrel30")}`}
+        description={`${monthLabel(month, t)} ${year} — ${filteredCategoryName ?? t("debits.allCategories")}`}
         icon={<CalendarClock className="h-5 w-5" />}
         actions={
           <>
@@ -233,7 +281,12 @@ export function DebitsPage() {
         }
       />
 
-      {/* شريط فلترة الشهر/السنة/الفئة */}
+      {/* تحذير تلقائي — خدمة الاقتطاع في الباك-إند قديمة: إن غابت علامة
+          الإصدار من نتيجة getMonthly فالملفات الخلفية لم تُنسخ/لم يُعَد
+          تشغيل التطبيق، والفلترة بالفئة وتوجيه CompteB لن يعملا */}
+  
+
+      {/* شريط فلترة الشهر/السنة/الفئة — الفئات من قاعدة البيانات */}
       <Card>
         <CardContent>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -254,19 +307,31 @@ export function DebitsPage() {
               />
             </div>
             <div>
-              <Label>{t("debits.jourPrel10").replace("10", "")}/{t("debits.jourPrel30").replace("30", "")}</Label>
+              <Label>{t("contracts.category")}</Label>
               <Select
                 options={[
-                  { value: 10, label: t("debits.jourPrel10") },
-                  { value: 30, label: t("debits.jourPrel30") },
+                  { value: 0, label: t("debits.allCategories") },
+                  ...categories.map((c) => ({ value: c.id, label: c.name })),
                 ]}
-                value={jourPrel}
-                onChange={(e) => setJourPrel(Number(e.target.value) as JourPrel)}
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(Number(e.target.value))}
               />
             </div>
           </div>
         </CardContent>
       </Card>
+
+      {/* فئات الاقتطاع المسجلة — حسابات CCP تُجلب من قاعدة البيانات */}
+      {activeCategories.length > 0 && (
+        <div className="rounded-lg border border-[var(--color-primary-200)] bg-[var(--color-primary-50)] p-3 text-xs text-[var(--text-secondary)]">
+          <span className="font-semibold text-[var(--color-primary-700)]">
+            {t("contracts.categoryDestination")}:
+          </span>{" "}
+          {activeCategories
+            .map((c) => `${c.name} — CCP ${categoryCcpLabel(c)}`)
+            .join("  ·  ")}
+        </div>
+      )}
 
       {/* بطاقات إحصائية */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
@@ -318,6 +383,9 @@ export function DebitsPage() {
         totalPages={data?.totalPages ?? 1}
         onPageChange={setPage}
         onEditStatus={setStatusEditTarget}
+        canSplit={canSplit}
+        onSplit={setSplitTarget}
+        onUnsplit={setUnsplitTarget}
       />
 
       {error && (
@@ -338,6 +406,65 @@ export function DebitsPage() {
           }}
         />
       )}
+
+      {/* نافذة تقسيم قسط */}
+      {splitTarget && (
+        <SplitInstallmentModal
+          installment={splitTarget}
+          isLoading={splitMutation.isLoading}
+          onClose={() => setSplitTarget(null)}
+          onConfirm={async (parts) => {
+            await splitMutation.mutateAsync({
+              installmentId: splitTarget.id,
+              parts,
+            });
+          }}
+        />
+      )}
+
+      {/* تأكيد إلغاء التقسيم */}
+      <Modal
+        open={unsplitTarget !== null}
+        onClose={() => setUnsplitTarget(null)}
+        size="sm"
+        title={t("debits.unsplitTitle")}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setUnsplitTarget(null)}
+              disabled={unsplitMutation.isLoading}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={async () => {
+                if (!unsplitTarget) return;
+                // يُمرَّر معرّف أي صف (أصل أو جزء) — الـ backend يحدد الأصل
+                await unsplitMutation.mutateAsync({ installmentId: unsplitTarget.id });
+              }}
+              isLoading={unsplitMutation.isLoading}
+              disabled={unsplitMutation.isLoading}
+            >
+              {t("common.confirm")}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {unsplitTarget && (
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              {unsplitTarget.customerNameSnapshot}
+              <span className="mx-2 font-mono text-xs text-[var(--text-muted)]">
+                {unsplitTarget.reference}
+              </span>
+            </p>
+          )}
+          <p className="text-sm text-[var(--text-secondary)]">
+            {t("debits.unsplitWarning")}
+          </p>
+        </div>
+      </Modal>
 
       {/* تأكيد استيراد RETOUR */}
       <Modal
@@ -402,6 +529,9 @@ function DebitsTable({
   totalPages,
   onPageChange,
   onEditStatus,
+  canSplit,
+  onSplit,
+  onUnsplit,
 }: {
   items: Installment[];
   isLoading: boolean;
@@ -411,6 +541,9 @@ function DebitsTable({
   totalPages: number;
   onPageChange: (p: number) => void;
   onEditStatus: (inst: Installment) => void;
+  canSplit: boolean;
+  onSplit: (inst: Installment) => void;
+  onUnsplit: (inst: Installment) => void;
 }) {
   const { t } = useTranslation();
 
@@ -448,9 +581,17 @@ function DebitsTable({
       sortValue: (i) => i.amount,
       align: "end",
       render: (i) => (
-        <span className="font-semibold text-[var(--text-primary)]">
-          {formatDzd(i.amount)}
-        </span>
+        <div>
+          <span className="font-semibold text-[var(--text-primary)]">
+            {formatDzd(i.amount)}
+          </span>
+          {/* [تقسيم الاقتطاع] شارة «جزء i/N» على أجزاء القسط المقسّم */}
+          {i.splitParentId != null && i.splitIndex != null && i.splitTotal != null && (
+            <p className="text-[10px] font-medium text-[var(--color-primary-600)]">
+              {t("debits.partOf", { index: i.splitIndex, total: i.splitTotal })}
+            </p>
+          )}
+        </div>
       ),
     },
     {
@@ -498,14 +639,38 @@ function DebitsTable({
         </div>
       }
       rowActions={(inst) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          leftIcon={<ChevronDown className="h-3.5 w-3.5" />}
-          onClick={() => onEditStatus(inst)}
-        >
-          {t("debits.updateStatus")}
-        </Button>
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={<ChevronDown className="h-3.5 w-3.5" />}
+            onClick={() => onEditStatus(inst)}
+          >
+            {t("debits.updateStatus")}
+          </Button>
+          {/* [تقسيم الاقتطاع] زر التقسيم للأقساط المعلقة غير المقسّمة فقط */}
+          {canSplit && inst.status === "pending" && inst.splitParentId == null && (
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<Scissors className="h-3.5 w-3.5" />}
+              onClick={() => onSplit(inst)}
+            >
+              {t("debits.split")}
+            </Button>
+          )}
+          {/* زر إلغاء التقسيم يظهر على أجزاء القسط المقسّم */}
+          {canSplit && inst.splitParentId != null && (
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<Undo2 className="h-3.5 w-3.5" />}
+              onClick={() => onUnsplit(inst)}
+            >
+              {t("debits.unsplit")}
+            </Button>
+          )}
+        </div>
       )}
       pagination={
         total > 0
@@ -603,6 +768,151 @@ function UpdateStatusModal({
             {t("common.new")}: 
           </span>
           <StatusBadge status={status} />
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ============================================================
+// نافذة تقسيم قسط — معاينة حيّة للأجزاء قبل التأكيد
+// ============================================================
+function SplitInstallmentModal({
+  installment,
+  isLoading,
+  onClose,
+  onConfirm,
+}: {
+  installment: Installment;
+  isLoading: boolean;
+  onClose: () => void;
+  onConfirm: (parts: number) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [parts, setParts] = useState<number>(MIN_PARTS);
+
+  // تقييد المدخل: عدد صحيح ضمن [MIN_PARTS, MAX_PARTS]
+  function handlePartsChange(raw: string) {
+    const n = parseInt(raw, 10);
+    if (isNaN(n)) {
+      setParts(MIN_PARTS);
+      return;
+    }
+    setParts(Math.min(MAX_PARTS, Math.max(MIN_PARTS, n)));
+  }
+
+  // حساب الأجزاء — نفس رياضيات الـ backend بالسنتيم:
+  // التقسيم متساوٍ وأي كسور تُرصّ في الجزء الأخير (المجموع = الأصل بالضبط)
+  const amounts = useMemo(
+    () => splitAmounts(installment.amount, parts),
+    [installment.amount, parts]
+  );
+  const isUneven =
+    amounts.length > 0 &&
+    amounts.some((a) => a !== amounts[amounts.length - 1]);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="md"
+      title={t("debits.splitTitle")}
+      description={`${installment.customerNameSnapshot} — ${installment.reference}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={isLoading}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            onClick={() => onConfirm(parts)}
+            isLoading={isLoading}
+            disabled={isLoading}
+          >
+            {t("common.confirm")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {/* معلومات القسط الأصلي */}
+        <div className="rounded-lg bg-[var(--bg-hover)] p-3 text-sm">
+          <div className="flex justify-between">
+            <span className="text-[var(--text-muted)]">{t("debits.amount")}</span>
+            <span className="font-semibold text-[var(--text-primary)]">
+              {formatDzd(installment.amount)}
+            </span>
+          </div>
+          <div className="mt-1 flex justify-between">
+            <span className="text-[var(--text-muted)]">{t("debits.dueDate")}</span>
+            <span className="font-mono text-[var(--text-secondary)]">
+              {formatDate(installment.dueDate)}
+            </span>
+          </div>
+        </div>
+
+        {/* عدد الأجزاء */}
+        <div>
+          <Label required>{t("debits.partsCount")}</Label>
+          <input
+            type="number"
+            min={MIN_PARTS}
+            max={MAX_PARTS}
+            step={1}
+            inputMode="numeric"
+            value={parts}
+            onChange={(e) => handlePartsChange(e.target.value)}
+            className="yc-input"
+          />
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            {t("debits.splitNote")}
+          </p>
+        </div>
+
+        {/* معاينة حيّة للأجزاء — كل جزء = سطر مستقل في ETAT BALAYAGE */}
+        <div>
+          <Label>{t("debits.splitPreview")}</Label>
+          <table className="yc-table">
+            <thead>
+              <tr>
+                <th className="text-start">#</th>
+                <th className="text-start">{t("debits.customer")}</th>
+                <th className="text-end">{t("debits.amount")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {amounts.map((amount, idx) => {
+                const isLast = idx === amounts.length - 1;
+                return (
+                  <tr key={idx}>
+                    <td className="text-sm text-[var(--text-muted)]">{idx + 1}</td>
+                    <td className="font-mono text-sm text-[var(--text-primary)]">
+                      {installment.reference}-{idx + 1}
+                    </td>
+                    <td
+                      className={
+                        "text-end text-sm font-medium " +
+                        (isLast && isUneven
+                          ? "text-[var(--color-warning-600)]"
+                          : "text-[var(--text-secondary)]")
+                      }
+                    >
+                      {formatDzd(amount)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-[var(--border-light)]">
+                <td colSpan={2} className="text-start text-sm font-semibold text-[var(--text-primary)]">
+                  {t("common.total")}
+                </td>
+                <td className="text-end font-semibold text-[var(--text-primary)]">
+                  {formatDzd(installment.amount)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
         </div>
       </div>
     </Modal>
@@ -730,6 +1040,8 @@ function StatusBadge({ status }: { status: InstallmentStatus }) {
     opposition: "coral",
     account_closed: "red",
     manual_paid: "blue",
+    // أصل مقسّم — لا يظهر في القائمة (مُستبعد server-side)، للاتمامة فقط
+    split: "blue",
   };
   return <Badge color={colorMap[status]}>{t(`debits.status.${status}` as never)}</Badge>;
 }
@@ -756,6 +1068,17 @@ function computeStats(items: Installment[]) {
     else if (i.status === "manual_paid") s.manualPaid++;
   }
   return s;
+}
+
+// [تقسيم الاقتطاع] حساب مبالغ الأجزاء بالسنتيم — نفس رياضيات الـ backend:
+// تقسيم متساوٍ، وأي كسور تُرصّ في الجزء الأخير (المجموع = الأصل بالضبط).
+function splitAmounts(amount: number, parts: number): number[] {
+  const totalCentimes = Math.round(amount * 100);
+  const base = Math.floor(totalCentimes / parts);
+  const last = totalCentimes - base * (parts - 1);
+  return Array.from({ length: parts }, (_, i) =>
+    (i === parts - 1 ? last : base) / 100
+  );
 }
 
 // تسمية الشهر بالعربية/الفرنسية

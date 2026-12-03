@@ -1,5 +1,3 @@
-// backend/modules/debits/debits.schema.ts
-// Zod schemas للأقساط والدورة الشهرية.
 
 import { z } from "zod";
 
@@ -7,7 +5,10 @@ import { z } from "zod";
 export const getMonthlyDebitsSchema = z.object({
   month: z.number().int().min(1).max(12),
   year: z.number().int().min(2020).max(2099),
-  jourPrel: z.number().int().refine((v) => v === 10 || v === 30),
+  // فلتر الفئة — اختياري: الفئات تُسجل في قاعدة البيانات وتُجلب في
+  // الواجهة عبر categories:list. بدون الفلتر = كل الفئات معًا
+  // (لا فلترة باليوم 10/30).
+  categoryId: z.number().int().positive().optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(200).default(50),
 });
@@ -16,7 +17,7 @@ export const getMonthlyDebitsSchema = z.object({
 export const exportBalayageSchema = z.object({
   month: z.number().int().min(1).max(12),
   year: z.number().int().min(2020).max(2099),
-  jourPrel: z.number().int().refine((v) => v === 10 || v === 30),
+  categoryId: z.number().int().positive().optional(),
 });
 
 // --- استيراد RETOUR ---
@@ -25,6 +26,8 @@ export const importRetourSchema = z.object({
 });
 
 // --- تحديث حالة قسط ---
+// ملاحظة: الحالة "split" (أصل مقسّم) لا تُضبط يدويًا — تُدار حصريًا
+// عبر debits:splitInstallment / debits:unsplitInstallment.
 export const updateInstallmentStatusSchema = z.object({
   installmentId: z.number().int().positive(),
   status: z.enum([
@@ -37,7 +40,24 @@ export const updateInstallmentStatusSchema = z.object({
   ]),
 });
 
+// --- تقسيم قسط (split) ---
+// القسط 8000 مع parts=4 → 4 أقساط × 2000 في نفس الشهر ونفس jourPrel،
+// كل جزء بسطر مستقل في ETAT BALAYAGE ومرجع ملوّن "-1"، "-2"...
+// الحد الأقصى 10 أجزاء — عمليًا لا معنى لتقسيم أكبر لملف بنكي شهري.
+export const splitInstallmentSchema = z.object({
+  installmentId: z.number().int().positive(),
+  parts: z.number().int().min(2, "التقسيم لا يقل عن جزأين.").max(10, "التقسيم لا يزيد عن 10 أجزاء."),
+});
+
+// --- إلغاء تقسيم (unsplit) ---
+// installmentId = معرّف الأصل (status="split") أو أيٍّ من أجزائه.
+// متاح فقط قبل اقتطاع أي جزء (كل الأجزاء ما تزال pending).
+export const unsplitInstallmentSchema = z.object({
+  installmentId: z.number().int().positive(),
+});
+
 export type GetMonthlyDebitsInput = z.infer<typeof getMonthlyDebitsSchema>;
 export type ExportBalayageInput = z.infer<typeof exportBalayageSchema>;
 export type ImportRetourInput = z.infer<typeof importRetourSchema>;
-
+export type SplitInstallmentInput = z.infer<typeof splitInstallmentSchema>;
+export type UnsplitInstallmentInput = z.infer<typeof unsplitInstallmentSchema>;

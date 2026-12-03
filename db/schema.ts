@@ -1,19 +1,3 @@
-// db/schema.ts
-// YasFacilite — تعريف Drizzle الكامل لقاعدة بيانات SQLite
-// المصدر الوحيد للحقيقة لكل الجداول والعلاقات.
-//
-// الاصطلاحات (مطابقة لـ STANDARDS-ELECTRON-PROJECT.md قسم 5.4):
-// - أسماء الجداول: snake_case جمع (users, customers, contract_items)
-// - أسماء الأعمدة: snake_case (created_at, user_id, is_active)
-// - الطوابع الزمنية: text مع default sql`(CURRENT_TIMESTAMP)`
-// - المفاتيح الأجنبية: references مع onDelete صريح (cascade / set null)
-// - العلامات المنطقية: integer mode:'boolean'
-// - الفهارس: uniqueIndex للقيود الفريدة، index للأعمدة المتكررة في الاستعلام
-//
-// v1.0: standalone — لا change_log، لا عميل مزامنة.
-// أعمدة المزامنة (uuid, store_id, device_id, updated_at, deleted_at, version)
-// مضمّنة في جداول الأعمال لتفادي migration مؤلم في v1.1.
-
 import {
   sqliteTable,
   text,
@@ -41,14 +25,18 @@ export const stores = sqliteTable(
     address: text("address"),
     phone: text("phone"),
     // أعمدة المزامنة
-    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
     deletedAt: text("deleted_at"),
     version: integer("version").notNull().default(1),
   },
   (t) => ({
     uuidIdx: uniqueIndex("stores_uuid_idx").on(t.uuid),
-  })
+  }),
 );
 
 // --- users: مستخدمو النظام (owner / cashier) ---
@@ -67,8 +55,12 @@ export const users = sqliteTable(
     permissions: text("permissions"), // JSON array of permission strings
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     // أعمدة المزامنة
-    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
     deletedAt: text("deleted_at"),
     version: integer("version").notNull().default(1),
     deviceId: integer("device_id").references(() => devices.id, {
@@ -79,11 +71,11 @@ export const users = sqliteTable(
     // اسم المستخدم فريد لكل محل
     storeUsernameIdx: uniqueIndex("users_store_username_idx").on(
       t.storeId,
-      t.username
+      t.username,
     ),
     uuidIdx: uniqueIndex("users_uuid_idx").on(t.uuid),
     storeIdx: index("users_store_idx").on(t.storeId),
-  })
+  }),
 );
 
 // --- devices: الأجهزة المسجّلة لكل محل ---
@@ -100,13 +92,15 @@ export const devices = sqliteTable(
     machineIdHash: text("machine_id_hash").notNull(), // SHA-256 of node-machine-id
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     lastSeenAt: text("last_seen_at"),
-    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => ({
     uuidIdx: uniqueIndex("devices_uuid_idx").on(t.uuid),
     storeIdx: index("devices_store_idx").on(t.storeId),
     machineIdx: index("devices_machine_id_hash_idx").on(t.machineIdHash),
-  })
+  }),
 );
 
 // --- app_settings: إعدادات key/value ---
@@ -141,9 +135,9 @@ export const auditLog = sqliteTable(
     storeIdx: index("audit_log_store_idx").on(t.storeId),
     storeCreatedIdx: index("audit_log_store_created_idx").on(
       t.storeId,
-      t.createdAt
+      t.createdAt,
     ),
-  })
+  }),
 );
 
 // --- license_table: الترخيص الحالي (singleton — صف واحد كحد أقصى) ---
@@ -181,8 +175,12 @@ export const customers = sqliteTable(
     notes: text("notes"),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     // أعمدة المزامنة
-    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
     deletedAt: text("deleted_at"),
     version: integer("version").notNull().default(1),
     deviceId: integer("device_id").references(() => devices.id, {
@@ -196,19 +194,19 @@ export const customers = sqliteTable(
     storeNameIdx: index("customers_store_name_idx").on(
       t.storeId,
       t.lastName,
-      t.firstName
+      t.firstName,
     ),
     storePhoneIdx: index("customers_store_phone_idx").on(t.storeId, t.phone),
     storeCcpNormalizedIdx: index("customers_store_ccp_normalized_idx").on(
       t.storeId,
-      t.ccpNormalized
+      t.ccpNormalized,
     ),
     storeActiveIdx: index("customers_store_active_idx").on(
       t.storeId,
       t.isActive,
-      t.deletedAt
+      t.deletedAt,
     ),
-  })
+  }),
 );
 
 // --- products: الأجهزة الكهرومنزلية (الكتالوج) ---
@@ -228,8 +226,12 @@ export const products = sqliteTable(
     serialNumber: text("serial_number"),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     // أعمدة المزامنة
-    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
     deletedAt: text("deleted_at"),
     version: integer("version").notNull().default(1),
     deviceId: integer("device_id").references(() => devices.id, {
@@ -242,9 +244,58 @@ export const products = sqliteTable(
     storeActiveIdx: index("products_store_active_idx").on(
       t.storeId,
       t.isActive,
-      t.deletedAt
+      t.deletedAt,
     ),
-  })
+  }),
+);
+
+// --- categories: فئات الاقتطاع ---
+// لكل فئة اسم وحساب CCP خاص يستقبل اقتطاعات بنودها — يسجلها المستخدم
+// في التسجيل الأولي أو الإعدادات وتُجلب في الواجهة من قاعدة البيانات.
+// البند (contract_item) يرتبط بفئة → وصل DEMANDE DE PRELEVEMENT يُوجَّه
+// إلى حساب الفئة (ccpB/cleB) بدل حساب المحل، مع fallback لحساب المحل.
+// يوم الاقتطاع (jour_prel) ليس للفئة — يُشتق من تاريخ أول اقتطاع
+// للبند (نفس يوم كل شهر، 1-31)، فالفئة الواحدة (بحسابها) تخدم أي يوم.
+// التفرد (محل + اسم) يُطبَّق في الخدمة لا هنا (فهرس فريد على عمود
+// deleted_at لا يمنع التكرار بين الصفوف المحذوفة ناعمًا في SQLite).
+export const categories = sqliteTable(
+  "categories",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    uuid: text("uuid").notNull(),
+    storeId: integer("store_id")
+      .notNull()
+      .references(() => stores.id, { onDelete: "cascade" }),
+    name: text("name").notNull(), // e.g., "فئة الوكيل" — حر بدون ارتباط بيوم
+    ccpAccount: text("ccp_account").notNull(), // 10 digits with leading zeros
+    ccpKey: text("ccp_key").notNull(), // e.g., "74"
+    notes: text("notes"),
+    // فئة موقوفة تختفي من اختيارات البنود الجديدة لكن بنودها القديمة
+    // تستمر في الطباعة على حسابها
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    // أعمدة المزامنة
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    deletedAt: text("deleted_at"),
+    version: integer("version").notNull().default(1),
+    deviceId: integer("device_id").references(() => devices.id, {
+      onDelete: "set null",
+    }),
+  },
+  (t) => ({
+    uuidIdx: uniqueIndex("categories_uuid_idx").on(t.uuid),
+    // تفرد الاسم داخل المحل + البحث في قوائم الاختيار
+    storeNameIdx: index("categories_store_name_idx").on(t.storeId, t.name),
+    storeActiveIdx: index("categories_store_active_idx").on(
+      t.storeId,
+      t.isActive,
+      t.deletedAt,
+    ),
+  }),
 );
 
 // --- contracts: العقود (طلب اقتطاع لكل زبون لكل سنة) ---
@@ -254,10 +305,10 @@ export const contracts = sqliteTable(
   "contracts",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    uuid: text("uuid").notNull(),
     storeId: integer("store_id")
       .notNull()
       .references(() => stores.id, { onDelete: "cascade" }),
+    uuid: text("uuid").notNull(),
     customerId: integer("customer_id")
       .notNull()
       .references(() => customers.id, { onDelete: "cascade" }),
@@ -271,8 +322,12 @@ export const contracts = sqliteTable(
       .default("active"),
     notes: text("notes"),
     // أعمدة المزامنة
-    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
     deletedAt: text("deleted_at"),
     version: integer("version").notNull().default(1),
     deviceId: integer("device_id").references(() => devices.id, {
@@ -285,17 +340,14 @@ export const contracts = sqliteTable(
     storeYearSeqIdx: uniqueIndex("contracts_store_year_seq_idx").on(
       t.storeId,
       t.year,
-      t.sequence
+      t.sequence,
     ),
     storeCustomerIdx: index("contracts_store_customer_idx").on(
       t.storeId,
-      t.customerId
+      t.customerId,
     ),
-    storeStatusIdx: index("contracts_store_status_idx").on(
-      t.storeId,
-      t.status
-    ),
-  })
+    storeStatusIdx: index("contracts_store_status_idx").on(t.storeId, t.status),
+  }),
 );
 
 // --- contract_items: بنود العقد (كل بند = جهاز واحد بجدول أقساطه الخاص) ---
@@ -314,6 +366,11 @@ export const contractItems = sqliteTable(
     productId: integer("product_id").references(() => products.id, {
       onDelete: "set null", // المنتج قد يُحذف، لكن البند يحتفظ بـ snapshot
     }),
+    // فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه وصل الاستقطاع.
+    // nullable عمدًا: البنود القديمة (قبل الهجرة) تعود null → حساب المحل.
+    categoryId: integer("category_id").references(() => categories.id, {
+      onDelete: "set null", // الفئة قد تُحذف → البند يرجع لحساب المحل
+    }),
     // Snapshots (قيم وقت البيع — لا تتغيّر)
     productNameSnapshot: text("product_name_snapshot").notNull(),
     productCostPriceSnapshot: real("product_cost_price_snapshot"), // للأرباح
@@ -321,7 +378,7 @@ export const contractItems = sqliteTable(
     // خطة الأقساط
     amount: real("amount").notNull(), // مبلغ القسط الشهري (MontantVo)
     nbrEcheance: integer("nbr_echeance").notNull(), // عدد الأقساط
-    jourPrel: integer("jour_prel").notNull(), // يوم الاقتطاع
+    jourPrel: integer("jour_prel").notNull(), // يوم الاقتطاع — مشتق من ddebut (1-31)
     ddebut: text("ddebut").notNull(), // ISO date — أول اقتطاع
     dfin: text("dfin").notNull(), // ISO date — آخر اقتطاع (مشتق)
     // المرجع
@@ -334,8 +391,12 @@ export const contractItems = sqliteTable(
       .notNull()
       .default("active"),
     // أعمدة المزامنة
-    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
     deletedAt: text("deleted_at"),
     version: integer("version").notNull().default(1),
     deviceId: integer("device_id").references(() => devices.id, {
@@ -347,20 +408,22 @@ export const contractItems = sqliteTable(
     // المرجع فريد لكل محل (لا تكرار)
     storeReferenceIdx: uniqueIndex("contract_items_store_reference_idx").on(
       t.storeId,
-      t.reference
+      t.reference,
     ),
     contractIdx: index("contract_items_contract_idx").on(t.contractId),
+    // فحص "الفئة مستعملة؟" + join الطباعة
+    categoryIdx: index("contract_items_category_idx").on(t.categoryId),
     // فهارس تصدير ETAT BALAYAGE (فلترة بشهر+سنة ddebut + jour_prel)
     storeDdebutJourIdx: index("contract_items_store_ddebut_jour_idx").on(
       t.storeId,
       t.jourPrel,
-      t.ddebut
+      t.ddebut,
     ),
     storeStatusIdx: index("contract_items_store_status_idx").on(
       t.storeId,
-      t.status
+      t.status,
     ),
-  })
+  }),
 );
 
 // --- installments: الأقساط الشهرية (سجل حالة كل قسط) ---
@@ -389,7 +452,7 @@ export const installments = sqliteTable(
     customerNameSnapshot: text("customer_name_snapshot").notNull(), // NOM PRENOM
     amount: real("amount").notNull(), // مبلغ القسط (snapshot من contract_item)
     reference: text("reference").notNull(), // مرجع البند الأب
-    jourPrel: integer("jour_prel").notNull(),
+    jourPrel: integer("jour_prel").notNull(), // يوم الاقتطاع — مشتق من ddebut (1-31)
     sortOrder: integer("sort_order").notNull(), // 1-based (القسط 1 من 12)
     // تاريخ الاستحقاق
     dueDate: text("due_date").notNull(), // ISO date (e.g., "2026-10-30")
@@ -404,6 +467,7 @@ export const installments = sqliteTable(
         "opposition", // معارضة
         "account_closed", // حساب مغلق
         "manual_paid", // دفع نقدي بديل
+        "split",
       ],
     })
       .notNull()
@@ -413,43 +477,50 @@ export const installments = sqliteTable(
     processedAt: text("processed_at"), // وقت استيراد RETOUR
     processedDate: text("processed_date"), // التاريخ من RETOUR [51:61]
     // أعمدة المزامنة
-    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    deletedAt: text("deleted_at"),
     version: integer("version").notNull().default(1),
     deviceId: integer("device_id").references(() => devices.id, {
       onDelete: "set null",
     }),
+    splitParentId: integer("split_parent_id"),
+    splitIndex: integer("split_index"),
+    splitTotal: integer("split_total"),
   },
   (t) => ({
     uuidIdx: uniqueIndex("installments_uuid_idx").on(t.uuid),
     contractItemIdx: index("installments_contract_item_idx").on(
-      t.contractItemId
+      t.contractItemId,
     ),
     contractIdx: index("installments_contract_idx").on(t.contractId),
     customerIdx: index("installments_customer_idx").on(t.customerId),
-    // شاشة اقتطاعات الشهر: فلترة بـ store + jour_prel + due_month + due_year
+    // شاشة اقتطاعات الشهر: فلترة بـ store + due_month + due_year
+    // (+ jour_prel اختياريًا — بدون الفلتر = كل أيام الشهر)
     storeJourMonthIdx: index("installments_store_jour_month_idx").on(
       t.storeId,
       t.jourPrel,
       t.dueMonth,
-      t.dueYear
+      t.dueYear,
     ),
     // RETOUR matching: CCP + amount + due_month + due_year
-    storeCcpAmountMonthIdx: index(
-      "installments_store_ccp_amount_month_idx"
-    ).on(
+    storeCcpAmountMonthIdx: index("installments_store_ccp_amount_month_idx").on(
       t.storeId,
       t.customerCcpSnapshot,
       t.amount,
       t.dueMonth,
-      t.dueYear
+      t.dueYear,
     ),
     // فلترة بالحالة
     storeStatusIdx: index("installments_store_status_idx").on(
       t.storeId,
-      t.status
+      t.status,
     ),
-  })
+  }),
 );
 
 // --- payments: الدفعات النقدية (غير اقتطاعات CCP) ---
@@ -467,12 +538,11 @@ export const payments = sqliteTable(
       .references(() => customers.id, { onDelete: "cascade" }),
     contractItemId: integer("contract_item_id").references(
       () => contractItems.id,
-      { onDelete: "set null" }
+      { onDelete: "set null" },
     ),
-    installmentId: integer("installment_id").references(
-      () => installments.id,
-      { onDelete: "set null" }
-    ),
+    installmentId: integer("installment_id").references(() => installments.id, {
+      onDelete: "set null",
+    }),
     amount: real("amount").notNull(),
     paymentMethod: text("payment_method", {
       enum: ["cash", "check", "transfer", "other"],
@@ -484,8 +554,12 @@ export const payments = sqliteTable(
       onDelete: "set null",
     }),
     // أعمدة المزامنة
-    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
     deletedAt: text("deleted_at"),
     version: integer("version").notNull().default(1),
     deviceId: integer("device_id").references(() => devices.id, {
@@ -494,10 +568,13 @@ export const payments = sqliteTable(
   },
   (t) => ({
     uuidIdx: uniqueIndex("payments_uuid_idx").on(t.uuid),
-    receiptIdx: uniqueIndex("payments_receipt_idx").on(t.storeId, t.receiptNumber),
+    receiptIdx: uniqueIndex("payments_receipt_idx").on(
+      t.storeId,
+      t.receiptNumber,
+    ),
     customerIdx: index("payments_customer_idx").on(t.storeId, t.customerId),
     dateIdx: index("payments_store_date_idx").on(t.storeId, t.paymentDate),
-  })
+  }),
 );
 
 // ============================================================
@@ -524,9 +601,9 @@ export const referenceSequences = sqliteTable(
     // صف واحد لكل (store_id, year)
     storeYearIdx: uniqueIndex("reference_sequences_store_year_idx").on(
       t.storeId,
-      t.year
+      t.year,
     ),
-  })
+  }),
 );
 
 // --- reference_allocations: نطاقات أرقام المراجع لكل جهاز ---
@@ -558,9 +635,9 @@ export const referenceAllocations = sqliteTable(
       t.storeId,
       t.deviceId,
       t.year,
-      t.exhaustedAt
+      t.exhaustedAt,
     ),
-  })
+  }),
 );
 
 // ============================================================
@@ -601,16 +678,16 @@ export const changeLog = sqliteTable(
     // استعلام push في v1.1: entries حيث synced_at IS NULL
     storeUnsyncedIdx: index("change_log_store_unsynced_idx").on(
       t.storeId,
-      t.syncedAt
+      t.syncedAt,
     ),
     // استعلام بـ UUID السجل (إعادة تشغيل التاريخ / استرجاع سجل كامل)
     uuidIdx: index("change_log_uuid_idx").on(t.uuid),
     // تنظيف بالعمر (حذف entries قديمة بعد المزامنة)
     storeCreatedIdx: index("change_log_store_created_idx").on(
       t.storeId,
-      t.createdAt
+      t.createdAt,
     ),
-  })
+  }),
 );
 
 // ============================================================
@@ -622,6 +699,7 @@ export const storesRelations = relations(stores, ({ many }) => ({
   devices: many(devices),
   customers: many(customers),
   products: many(products),
+  categories: many(categories),
   contracts: many(contracts),
   payments: many(payments),
   auditLogs: many(auditLog),
@@ -653,6 +731,11 @@ export const productsRelations = relations(products, ({ one, many }) => ({
   contractItems: many(contractItems),
 }));
 
+export const categoriesRelations = relations(categories, ({ one, many }) => ({
+  store: one(stores, { fields: [categories.storeId], references: [stores.id] }),
+  contractItems: many(contractItems),
+}));
+
 export const contractsRelations = relations(contracts, ({ one, many }) => ({
   store: one(stores, { fields: [contracts.storeId], references: [stores.id] }),
   customer: one(customers, {
@@ -663,22 +746,30 @@ export const contractsRelations = relations(contracts, ({ one, many }) => ({
   installments: many(installments),
 }));
 
-export const contractItemsRelations = relations(contractItems, ({ one, many }) => ({
-  store: one(stores, {
-    fields: [contractItems.storeId],
-    references: [stores.id],
+export const contractItemsRelations = relations(
+  contractItems,
+  ({ one, many }) => ({
+    store: one(stores, {
+      fields: [contractItems.storeId],
+      references: [stores.id],
+    }),
+    contract: one(contracts, {
+      fields: [contractItems.contractId],
+      references: [contracts.id],
+    }),
+    product: one(products, {
+      fields: [contractItems.productId],
+      references: [products.id],
+    }),
+    // فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه الوصل
+    category: one(categories, {
+      fields: [contractItems.categoryId],
+      references: [categories.id],
+    }),
+    installments: many(installments),
+    payments: many(payments),
   }),
-  contract: one(contracts, {
-    fields: [contractItems.contractId],
-    references: [contracts.id],
-  }),
-  product: one(products, {
-    fields: [contractItems.productId],
-    references: [products.id],
-  }),
-  installments: many(installments),
-  payments: many(payments),
-}));
+);
 
 export const installmentsRelations = relations(installments, ({ one }) => ({
   store: one(stores, {
@@ -743,7 +834,7 @@ export const referenceAllocationsRelations = relations(
       fields: [referenceAllocations.deviceId],
       references: [devices.id],
     }),
-  })
+  }),
 );
 
 // ============================================================
@@ -772,6 +863,9 @@ export type NewCustomer = typeof customers.$inferInsert;
 
 export type Product = typeof products.$inferSelect;
 export type NewProduct = typeof products.$inferInsert;
+
+export type Category = typeof categories.$inferSelect;
+export type NewCategory = typeof categories.$inferInsert;
 
 export type Contract = typeof contracts.$inferSelect;
 export type NewContract = typeof contracts.$inferInsert;

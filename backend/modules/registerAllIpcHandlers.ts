@@ -1,5 +1,3 @@
-// backend/modules/registerAllIpcHandlers.ts
-// يجمع تسجيل كل الموديولات. يُستدعى من main.ts بعد installIpcRegistry.
 
 import { registerAuthIpcHandlers } from "./auth/auth.ipc";
 import { registerCustomersIpcHandlers } from "./customers/customers.ipc";
@@ -13,6 +11,8 @@ import { registerLicensingIpcHandlers } from "./licensing/licensing.ipc";
 import { registerSettingsIpcHandlers } from "./settings/settings.ipc";
 import { registerSystemIpcHandlers } from "./system/system.ipc";
 import { registerPrintIpcHandlers } from "./print/print.ipc";
+import { registerCollectionReportsIpc } from "./reports/collection.ipc";
+import { registerCategoriesIpcHandlers } from "./categories/categories.ipc";
 
 export function registerAllIpcHandlers() {
   registerAuthIpcHandlers();
@@ -27,5 +27,6 @@ export function registerAllIpcHandlers() {
   registerSettingsIpcHandlers();
   registerSystemIpcHandlers();
   registerPrintIpcHandlers();
+  registerCollectionReportsIpc();
+  registerCategoriesIpcHandlers();
 }
-

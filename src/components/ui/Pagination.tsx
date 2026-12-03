@@ -1,10 +1,19 @@
 // frontend/src/components/ui/Pagination.tsx
 // YasFacilite — شريط ترقيم بسيط.
+//
+// تحسينات Framer Motion:
+//   - layoutId="pagination-active" — خلفية الصفحة النشطة تنتقل بنعومة
+//     بين أرقام الصفحات (spring physics).
+//   - whileTap على أزرار أرقام الصفحات.
+//   - أزرار first/prev/next/last تستعمل Button (له whileTap بالفعل).
+//   - احترام prefers-reduced-motion.
 
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { motion } from "framer-motion";
 import { cn } from "../../lib/cn";
 import { Button } from "./Button";
+import { usePrefersReducedMotion } from "../../lib/animations";
 
 export interface PaginationProps {
   page: number;
@@ -24,6 +33,7 @@ export function Pagination({
   className,
 }: PaginationProps) {
   const { t } = useTranslation();
+  const reduced = usePrefersReducedMotion();
   const safeTotal = Math.max(1, totalPages);
 
   // يبني قائمة صفحات مختصرة (1 … current-1 current current+1 … last).
@@ -80,19 +90,32 @@ export function Pagination({
               …
             </span>
           ) : (
-            <button
+            <motion.button
               key={p}
               type="button"
               onClick={() => onPageChange(p)}
+              whileTap={!reduced ? { scale: 0.92 } : undefined}
               className={cn(
-                "min-w-[2rem] rounded-lg px-2.5 py-1.5 text-sm font-medium transition-all",
+                "relative min-w-[2rem] rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors",
                 p === page
-                  ? "bg-[linear-gradient(135deg,var(--color-primary-600),var(--color-primary-700))] text-white shadow-[var(--shadow-sm)]"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                  ? "text-white"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               )}
             >
-              {p}
-            </button>
+              {/* المؤشر النشط — layoutId يجعله ينتقل بين الصفحات */}
+              {p === page && (
+                <motion.div
+                  layoutId="pagination-active"
+                  className="absolute inset-0 rounded-lg bg-[linear-gradient(135deg,var(--color-primary-600),var(--color-primary-700))] shadow-[var(--shadow-sm)]"
+                  transition={
+                    reduced
+                      ? { duration: 0.01 }
+                      : { type: "spring", stiffness: 400, damping: 30 }
+                  }
+                />
+              )}
+              <span className="relative z-10">{p}</span>
+            </motion.button>
           )
         )}
         <Button

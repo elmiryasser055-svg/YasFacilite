@@ -2,13 +2,25 @@
 // YasFacilite — صفحة الزبائن (F2).
 // CRUD كامل: بحث مؤجّل + DataTable + نافذة إنشاء/تعديل + تأكيد حذف + صلاحيات.
 //
+// ===== التدفق بعد تسجيل زبون جديد =====
+//   1. حفظ الزبون (customers:create) → إغلاق نافذة الزبون.
+//   2. فتح نافذة إنشاء عقد له مباشرة (CreateContractItemModal — مكوّن مشترك).
+//      الخطوة اختيارية: الإغلاق/الإلغاء يعيد المستخدم للقائمة دون إنشاء عقد.
+//   3. عند نجاح إنشاء البند → نافذة «طباعة نموذج الاقتطاع؟» بزرّي طباعة / تخطي.
+//   4. «طباعة» → معاينة DEMANDE DE PRELEVEMENT داخل نافذة (PrelevementPrintModal)،
+//      وwindow.print() يطبع النموذج وحده عبر #pf-print-portal.
+//
 // قنوات IPC:
 //   - customers:search  → قراءة (Paginated<Customer>)
 //   - customers:create  → إنشاء
 //   - customers:update  → تعديل
 //   - customers:delete  → حذف soft
+//   - (غير مباشرة عبر المكوّنات المشتركة): contracts:createItem / products:search /
+//     print:getPrelevementData
 //
 // الصلاحيات: customers.view (رؤية) / customers.create / customers.update / customers.delete
+// + contracts.create (لفتح خطوة العقد تلقائيًا بعد التسجيل — إن غابت، يُعاد
+//   المستخدم للقائمة كالسابق).
 // المالك يرى كل شيء (useCan يعود true دائمًا للـ owner).
 
 import { useEffect, useState } from "react";
@@ -17,9 +29,11 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "react-hot-toast";
-import { Users, Plus, Pencil, Trash2, Search, User, Phone, MapPin } from "lucide-react";
+import { Users, Plus, Pencil, Trash2, Search, User, Phone, MapPin, Printer } from "lucide-react";
 
 import { PageHeader } from "../components/layout/PageHeader";
+import { CreateContractItemModal } from "../components/contracts/CreateContractItemModal";
+import { PrelevementPrintModal } from "../components/print/PrelevementPrintModal";
 import {
   Button,
   Input,
@@ -42,7 +56,7 @@ import {
 import { ipcClient } from "../lib/ipcClient";
 import { ipcErrorMessage } from "../lib/translateError";
 import { formatDate } from "../lib/format";
-import type { Customer } from "../types";
+import type { Customer, ContractItem } from "../types";
 
 // ============================================================
 // Constants
@@ -91,13 +105,20 @@ export function CustomersPage() {
   const canCreate = useCan("customers.create");
   const canUpdate = useCan("customers.update");
   const canDelete = useCan("customers.delete");
+  // صلاحية إنشاء العقد — تتحكم في فتح خطوة العقد بعد تسجيل زبون جديد
+  const canCreateContract = useCan("contracts.create");
 
   // البحث — state محلي + debounce
+  // [إصلاح البحث بالمسافات] النص المُرسل للـ backend هو النص بعد الـ debounce
+  // وبقصّ الفراغات الطرفية: كتابة مسافة (أو مسافات فقط) لا تغيّر القيمة،
+  // فلا يُطلق بحث فاشل ولا يُلوّث كاش الاستعلامات، والواجهة مطابقة للـ backend
+  // الذي يطبّع النص أيضًا (trim + دمج الفراغات الداخلية).
   const [searchInput, setSearchInput] = useState("");
-  const { debounced: debouncedQuery, isDebouncing } = useDebounce(
+  const { debounced: debouncedRawQuery, isDebouncing } = useDebounce(
     searchInput,
     SEARCH_DEBOUNCE_MS
   );
+  const debouncedQuery = debouncedRawQuery.trim();
   const [page, setPage] = useState(1);
 
   // إعادة الترقيم للصفحة 1 عند تغيير نص البحث
@@ -114,10 +135,18 @@ export function CustomersPage() {
 
   // mutations
   const createMutation = useIpcMutation("customers:create", {
-    onSuccess: () => {
+    onSuccess: (created) => {
       toast.success(t("customers.created"));
       invalidateIpcQueryPrefix(SEARCH_CACHE_PREFIX);
+      // تحديث القائمة المعروضة فورًا (الـ invalidation وحده لا يعيد جلب
+      // الـ query المثبّتة — نطلب refetch صريحًا)
+      refetch();
       closeModal();
+      // ===== تتابع التدفق: فتح إنشاء عقد للزبون الجديد مباشرة =====
+      // الخطوة اختيارية — إغلاق النافذة يعيد المستخدم للقائمة.
+      if (created && canCreateContract) {
+        setContractCustomer(created);
+      }
     },
     onError: (err) => {
       // err يحوي رسالة backend (مثل "زبون بنفس CCP موجود بالفعل" أو مفتاح validation)
@@ -129,6 +158,7 @@ export function CustomersPage() {
     onSuccess: () => {
       toast.success(t("customers.updated"));
       invalidateIpcQueryPrefix(SEARCH_CACHE_PREFIX);
+      refetch();
       closeModal();
     },
     onError: (err) => toast.error(translateError(err, t)),
@@ -138,6 +168,7 @@ export function CustomersPage() {
     onSuccess: () => {
       toast.success(t("customers.deleted"));
       invalidateIpcQueryPrefix(SEARCH_CACHE_PREFIX);
+      refetch();
       setDeleteTarget(null);
     },
     onError: (err) => toast.error(translateError(err, t)),
@@ -146,6 +177,14 @@ export function CustomersPage() {
   // نموذج الإنشاء/التعديل
   const [formState, setFormState] = useState<CustomerFormState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
+
+  // ===== حالة تدفق ما بعد التسجيل: عقد → طباعة (اختياري) =====
+  // contractCustomer: الزبون المُنشأ حديثًا — تُفتح له نافذة إنشاء عقد فورًا.
+  const [contractCustomer, setContractCustomer] = useState<Customer | null>(null);
+  // printPromptItem: بند العقد المُنشأ — تُعرض نافذة «طباعة النموذج؟».
+  const [printPromptItem, setPrintPromptItem] = useState<ContractItem | null>(null);
+  // printPreviewItem: البند الجاهز لمعاينة/طباعة النموذج فعليًا.
+  const [printPreviewItem, setPrintPreviewItem] = useState<ContractItem | null>(null);
 
   const isModalOpen = formState !== null;
   const isSubmitting = createMutation.isLoading || updateMutation.isLoading;
@@ -158,6 +197,25 @@ export function CustomersPage() {
   }
   function closeModal() {
     setFormState(null);
+  }
+
+  // ===== معالجات التدفق =====
+
+  // نجاح إنشاء البند من نافذة العقد: نظّف الكاش، أغلق نافذة العقد،
+  // ثم اعرض سؤال الطباعة (الخطوة 3).
+  function handleContractCreated(item: ContractItem) {
+    if (!contractCustomer) return;
+    // إبطال كاش عقود هذا الزبون — تُجلب من جديد عند زيارة صفحة العقود
+    invalidateIpcQueryPrefix(`contracts:getByCustomer:${contractCustomer.id}`);
+    setContractCustomer(null);
+    setPrintPromptItem(item);
+  }
+
+  // «طباعة» من نافذة السؤال: أغلق السؤال وافتح معاينة النموذج.
+  function handlePrintNow() {
+    if (!printPromptItem) return;
+    setPrintPreviewItem(printPromptItem);
+    setPrintPromptItem(null);
   }
 
   return (
@@ -206,7 +264,7 @@ export function CustomersPage() {
         loadingRows={PAGE_SIZE}
         emptyTitle={t("customers.noCustomers")}
         emptyDescription={
-          searchInput ? t("common.noResults") : t("customers.noCustomers")
+          searchInput.trim() ? t("common.noResults") : t("customers.noCustomers")
         }
         emptyIcon={<Users className="h-8 w-8" />}
         pagination={
@@ -291,6 +349,57 @@ export function CustomersPage() {
         }}
         onCancel={() => setDeleteTarget(null)}
       />
+
+      {/* ===== الخطوة 2: إنشاء عقد للزبون المُنشأ حديثًا (اختيارية — يمكن تخطيها) ===== */}
+      {contractCustomer && (
+        <CreateContractItemModal
+          customer={contractCustomer}
+          onClose={() => setContractCustomer(null)}
+          onSuccess={handleContractCreated}
+        />
+      )}
+
+      {/* ===== الخطوة 3: «طباعة نموذج الاقتطاع؟» (اختيارية) ===== */}
+      {printPromptItem && (
+        <Modal
+          open
+          onClose={() => setPrintPromptItem(null)}
+          size="lg"
+          title={t("contracts.created")}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setPrintPromptItem(null)}>
+                {t("common.skip")}
+              </Button>
+              <Button leftIcon={<Printer className="h-4 w-4" />} onClick={handlePrintNow}>
+                {t("print.print")}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge color="blue" className="font-mono">
+                {printPromptItem.reference}
+              </Badge>
+              <span className="truncate text-sm text-[var(--text-secondary)]">
+                {printPromptItem.productNameSnapshot}
+              </span>
+            </div>
+            <p className="text-sm text-[var(--text-secondary)]">
+              {t("print.printPromptQuestion")}
+            </p>
+          </div>
+        </Modal>
+      )}
+
+      {/* ===== الخطوة 4: معاينة/طباعة نموذج DEMANDE DE PRELEVEMENT ===== */}
+      {printPreviewItem && (
+        <PrelevementPrintModal
+          contractItemId={printPreviewItem.id}
+          onClose={() => setPrintPreviewItem(null)}
+        />
+      )}
     </div>
   );
 }

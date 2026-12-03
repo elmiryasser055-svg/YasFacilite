@@ -48,12 +48,11 @@ import {
 // ============================================================
 // ثوابت البيئة (تُقرأ قبل فتح DB)
 // ============================================================
-
+ 
 const DB_PATH =
-  process.env.DB_PATH ||
   // مطابق لما يضبطه main.ts في Electron: userData/yasfacilite.sqlite
   // عند تشغيل السكريبت من جذر المشروع بدون DB_PATH، نلجأ لمجلد محلي.
-  "C:/Users/Hp/AppData/Roaming/yasfacilite/app.sqlite";
+  "C:/Users/Dell/AppData/Roaming/YasFacilite/app.sqlite";
 
 const SALT_ROUNDS = 12;
 
@@ -341,6 +340,7 @@ async function main(): Promise<void> {
   const db: BetterSQLite3Database<typeof schema> = drizzle(sqlite, {
     schema,
   });
+  
 
   // --------------------------------------------------------
   // 0. التحقق من Idempotency (مع دعم SEED_RESET=1)

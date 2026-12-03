@@ -1,12 +1,3 @@
-// backend/lib/permissions.ts
-// YasFacilite — نظام الصلاحيات الدقيق + القوالب الجاهزة.
-// مطابق لـ STANDARDS-ELECTRON-PROJECT.md قسم 4.3.
-
-// ============================================================
-// قائمة الصلاحيات — Permission Strings
-// ============================================================
-// كل صلاحية سلسلة نصية بصيغة module.action.
-// owner يتجاوز فحص الصلاحية تلقائيًا (session.role === "owner").
 
 export const PERMISSIONS = [
   // --- الزبائن ---
@@ -31,6 +22,9 @@ export const PERMISSIONS = [
   "debits.view",
   "debits.exportBalayage",
   "debits.importRetour",
+  // تقسيم/إلغاء تقسيم الأقساط — حسّاسة (تمس ما يُرسل للبنك)،
+  // غير مضمّنة في قوالب الأدوار: المالك يمنحها يدويًا لمن يثق به.
+  "debits.split",
 
   // --- الدفعات النقدية ---
   "payments.view",
@@ -84,7 +78,7 @@ export const DEFAULT_CASHIER_PERMS: Permission[] = [
   "contracts.view",
   "contracts.create",
   "contracts.update",
-  // الأقساط: عرض + تصدير BALAYAGE (لا استيراد RETOUR)
+  // الأقساط: عرض + تصدير BALAYAGE (لا استيراد RETOUR، لا تقسيم)
   "debits.view",
   "debits.exportBalayage",
   // الطباعة: عرض وطباعة نموذج PRELEVEMENT
@@ -160,4 +154,3 @@ export function jsonToPermissions(json: string | null | undefined): Permission[]
 export function permissionsToJson(perms: Permission[]): string {
   return JSON.stringify(perms);
 }
-

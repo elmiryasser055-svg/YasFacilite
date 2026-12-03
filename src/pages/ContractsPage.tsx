@@ -6,20 +6,26 @@
 // العقد الأب يُنشأ ضمنيًا عند إضافة أول بند لزبون في سنة معيّنة.
 // الوحدة التي يتعامل معها المستخدم هي البند (ContractItem).
 //
+// نافذة إنشاء البند أصبحت مكوّنًا مشتركًا:
+//   components/contracts/CreateContractItemModal.tsx
+// (تُستعمل أيضًا في صفحة الزبائن بعد تسجيل زبون جديد — تدفق: زبون → عقد → طباعة).
+//
+// فئات الاقتطاع تُسجل من المستخدم (التسجيل الأولي أو الإعدادات) وتُجلب
+// من قاعدة البيانات — عمود "الفئة" في جدول البنود يعرض فئة كل بند
+// (اسم + حساب CCP) بجلبه من categories:list.
+//
 // قنوات IPC:
 //   - customers:search        → اختيار الزبون
 //   - contracts:getByCustomer  → عقود زبون (مُجمّعة حسب السنة)
 //   - contractItems:getByContract → بنود عقد
-//   - contracts:createItem     → إضافة بند (يُنشئ العقد تلقائيًا + كل الأقساط)
+//   - contracts:createItem     → إضافة بند (عبر المكوّن المشترك)
 //   - contractItems:delete     → حذف بند مع أقساطه
+//   - categories:list          → فئات الاقتطاع (عرض فئة كل بند + حسابها)
 //
 // الصلاحيات: contracts.create / contracts.delete (الرؤية لكل الأدوار)
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { toast } from "react-hot-toast";
 import {
   FileText,
@@ -30,21 +36,16 @@ import {
   ArrowLeft,
   User,
   Package,
-  CalendarClock,
   Receipt,
   ChevronLeft,
 } from "lucide-react";
 
 import { PageHeader } from "../components/layout/PageHeader";
+import { CreateContractItemModal } from "../components/contracts/CreateContractItemModal";
 import {
   Button,
   Input,
-  Label,
-  FieldError,
-  Textarea,
-  Select,
   DataTable,
-  Modal,
   ConfirmDialog,
   Badge,
   Card,
@@ -62,21 +63,11 @@ import {
 } from "../hooks";
 import { formatDzd, formatDate } from "../lib/format";
 import { ipcErrorMessage } from "../lib/translateError";
-import {
-  fromIso,
-  toDisplay,
-  todayIso,
-  computeDFin,
-  generateDueDates,
-  getMonthYear,
-} from "../lib/date";
 import type {
+  CategoryResult,
   Customer,
   Contract,
   ContractItem,
-  Product,
-  Installment,
-  JourPrel,
 } from "../types";
 
 // ============================================================
@@ -85,27 +76,6 @@ import type {
 const CUSTOMER_PAGE_SIZE = 10;
 const CUSTOMER_SEARCH_PREFIX = "contracts:cust-search";
 const SEARCH_DEBOUNCE_MS = 300;
-
-// ============================================================
-// نموذج إنشاء بند — مطابق لـ createContractItemSchema في الـ backend
-// ============================================================
-const contractItemSchema = z.object({
-  customerId: z.number().int().positive("contracts.customer"),
-  productId: z.number().int().positive("contracts.product"),
-  sellingPrice: z.number().positive("validation.positive"),
-  amount: z.number().positive("validation.positive"),
-  nbrEcheance: z
-    .number()
-    .int()
-    .min(1, "validation.positive")
-    .max(120, "validation.tooLong"),
-  jourPrel: z.union([z.literal(10), z.literal(30)]),
-  ddebut: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "validation.date"),
-  notes: z.string().max(500).optional().or(z.literal("")),
-});
-type ContractItemFormValues = z.infer<typeof contractItemSchema>;
 
 // ============================================================
 // Page — master-detail
@@ -215,7 +185,7 @@ export function ContractsPage() {
         onDeleteItem={setDeleteTarget}
       />
 
-      {/* نافذة إضافة بند */}
+      {/* نافذة إضافة بند — المكوّن المشترك */}
       {showCreateModal && (
         <CreateContractItemModal
           customer={selectedCustomer}
@@ -261,7 +231,10 @@ function CustomerPicker({
 }) {
   const { t } = useTranslation();
   const [searchInput, setSearchInput] = useState("");
-  const { debounced: debouncedQuery } = useDebounce(searchInput, SEARCH_DEBOUNCE_MS);
+  // [إصلاح البحث بالمسافات] النص المُرسل للـ backend = بعد الـ debounce + قصّ الفراغات
+  // الطرفية — كتابة مسافة (أو مسافات فقط) لا تُطلق بحثًا فاشلًا ولا تُلوّث الكاش.
+  const { debounced: debouncedRawQuery } = useDebounce(searchInput, SEARCH_DEBOUNCE_MS);
+  const debouncedQuery = debouncedRawQuery.trim();
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -345,7 +318,9 @@ function CustomerPicker({
         isLoading={isLoading}
         loadingRows={CUSTOMER_PAGE_SIZE}
         emptyTitle={t("customers.noCustomers")}
-        emptyDescription={searchInput ? t("common.noResults") : t("customers.noCustomers")}
+        emptyDescription={
+          searchInput.trim() ? t("common.noResults") : t("customers.noCustomers")
+        }
         emptyIcon={<User className="h-8 w-8" />}
         onRowClick={onSelect}
         pagination={
@@ -537,6 +512,17 @@ function ContractItemsTable({
 }) {
   const { t } = useTranslation();
 
+  // فئات الاقتطاع — تُجلب من قاعدة البيانات (سجّلها المستخدم في
+  // التسجيل الأولي أو الإعدادات). عمود "الفئة" يعرض فئة كل بند
+  // (اسم + حساب CCP الموجَّه إليه وصل DEMANDE DE PRELEVEMENT).
+  // كل الفئات (حتى الموقوفة) لأن بنودًا قديمة قد ترتبط بفئة موقوفة.
+  const { data: categoriesData } = useIpcQuery(
+    "categories:list",
+    null as never,
+    { cacheKey: "categories:list:all" }
+  );
+  const categories = (categoriesData ?? []) as CategoryResult[];
+
   const columns: Column<ContractItem>[] = [
     {
       key: "reference",
@@ -584,15 +570,27 @@ function ContractItemsTable({
       ),
     },
     {
-      key: "jourPrel",
-      header: t("contracts.jourPrel"),
-      sortValue: (i) => i.jourPrel,
-      align: "center",
-      render: (i) => (
-        <Badge color={i.jourPrel === 10 ? "blue" : "coral"}>
-          {i.jourPrel === 10 ? t("debits.jourPrel10") : t("debits.jourPrel30")}
-        </Badge>
-      ),
+      key: "category",
+      header: t("contracts.category"),
+      sortValue: (i) =>
+        categories.find((c) => c.id === i.categoryId)?.name ?? "",
+      render: (i) => {
+        const cat = categories.find((c) => c.id === i.categoryId);
+        return cat ? (
+          <div className="min-w-0 text-sm">
+            <p className="truncate font-medium text-[var(--text-primary)]">
+              {cat.name}
+            </p>
+            <p className="font-mono text-xs text-[var(--text-muted)]" dir="ltr">
+              CCP {cat.ccpKey ? `${cat.ccpAccount} / ${cat.ccpKey}` : cat.ccpAccount}
+            </p>
+          </div>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">
+            {t("contracts.categoryNone")}
+          </span>
+        );
+      },
     },
     {
       key: "ddfin",
@@ -650,370 +648,8 @@ function ContractItemsTable({
 }
 
 // ============================================================
-// نافذة إضافة بند — مع معاينة حيّة لجدول الأقساط
-// ============================================================
-function CreateContractItemModal({
-  customer,
-  onClose,
-  onSuccess,
-}: {
-  customer: Customer;
-  onClose: () => void;
-  onSuccess: () => void;
-}) {
-  const { t } = useTranslation();
-  const canViewCost = useCan("reports.costView");
-
-  // بحث المنتجات داخل النافذة
-  const [productSearch, setProductSearch] = useState("");
-  const { debounced: debouncedProductQuery } = useDebounce(productSearch, SEARCH_DEBOUNCE_MS);
-  const { data: productsData, isLoading: productsLoading } = useIpcQuery(
-    "products:search",
-    { query: debouncedProductQuery, page: 1, pageSize: 50 },
-    { cacheKey: `contracts:prod-search:${debouncedProductQuery}` }
-  );
-
-  const createMutation = useIpcMutation("contracts:createItem", {
-    onSuccess: () => {
-      toast.success(t("contracts.created"));
-      onSuccess();
-    },
-    onError: (err) => toast.error(translateError(err, t)),
-  });
-
-  const {
-    register,
-    handleSubmit,
-    watch,
-    setValue,
-    formState: { errors },
-  } = useForm<ContractItemFormValues>({
-    resolver: zodResolver(contractItemSchema),
-    defaultValues: {
-      customerId: customer.id,
-      productId: 0,
-      sellingPrice: 0,
-      amount: 0,
-      nbrEcheance: 1,
-      jourPrel: 10,
-      ddebut: todayIso(),
-      notes: "",
-    },
-  });
-
-  // مراقبة القيم للمعاينة الحيّة
-  const watchedValues = watch();
-  const productId = Number(watchedValues.productId);
-  const sellingPrice = Number(watchedValues.sellingPrice);
-  const amount = Number(watchedValues.amount);
-  const nbrEcheance = Number(watchedValues.nbrEcheance);
-  const jourPrel = (Number(watchedValues.jourPrel) === 30 ? 30 : 10) as JourPrel;
-  const ddebut = watchedValues.ddebut;
-
-  // المنتج المختار (لعرض اسمه + سعره المقترح كقيمة افتراضية)
-  const selectedProduct: Product | undefined = useMemo(
-    () => productsData?.items.find((p) => p.id === productId),
-    [productsData, productId]
-  );
-
-  // عند اختيار منتج، عبّئ سعر البيع بالسعر المقترح إن كان فارغًا
-  useEffect(() => {
-    if (selectedProduct?.suggestedPrice != null && sellingPrice === 0) {
-      setValue("sellingPrice", selectedProduct.suggestedPrice);
-    }
-  }, [selectedProduct, sellingPrice, setValue]);
-
-  // حساب تلقائي لمبلغ القسط = سعر البيع / عدد الأقساط (اقتراح فقط — قابل للتعديل)
-  const autoAmount = useMemo(() => {
-    if (sellingPrice > 0 && nbrEcheance > 0 && amount === 0) {
-      const v = Math.round((sellingPrice / nbrEcheance) * 100) / 100;
-      return v;
-    }
-    return null;
-  }, [sellingPrice, nbrEcheance, amount]);
-
-  // المعاينة الحيّة لجدول الأقساط
-  const installmentsPreview = useMemo<InstallmentPreviewItem[]>(() => {
-    if (!ddebut || nbrEcheance < 1) return [];
-    let ddebutDate: Date;
-    try {
-      ddebutDate = fromIso(ddebut);
-    } catch {
-      return [];
-    }
-    if (isNaN(ddebutDate.getTime())) return [];
-    const dueDates = generateDueDates(ddebutDate, nbrEcheance, jourPrel);
-    const dfin = computeDFin(ddebutDate, nbrEcheance, jourPrel);
-    return dueDates.map((date, idx) => {
-      const { month, year } = getMonthYear(date);
-      return {
-        sortOrder: idx + 1,
-        dueDate: toDisplay(date),
-        month,
-        year,
-        amount: amount > 0 ? amount : 0,
-      };
-    }).map((p) => ({ ...p, dfin }));
-  }, [ddebut, nbrEcheance, jourPrel, amount]);
-
-  const dfinPreview = installmentsPreview.length > 0
-    ? installmentsPreview[installmentsPreview.length - 1].dueDate
-    : "—";
-
-  // خيارات المنتجات للـ Select
-  const productOptions = (productsData?.items ?? []).map((p) => ({
-    value: p.id,
-    label: `${p.name}${p.suggestedPrice != null ? ` — ${formatDzd(p.suggestedPrice)}` : ""}`,
-  }));
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      size="xl"
-      title={t("contracts.new")}
-      description={`${customer.firstName} ${customer.lastName}`}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={createMutation.isLoading}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="submit"
-            form="contract-item-form"
-            isLoading={createMutation.isLoading}
-            disabled={createMutation.isLoading || productId === 0}
-          >
-            {t("common.save")}
-          </Button>
-        </>
-      }
-    >
-      <form
-        id="contract-item-form"
-        onSubmit={handleSubmit((values) =>
-          createMutation.mutateAsync({
-            ...values,
-            notes: values.notes ? values.notes : undefined,
-          })
-        )}
-        className="grid grid-cols-1 gap-5 lg:grid-cols-2"
-      >
-        {/* العمود الأيسر: الحقول */}
-        <div className="space-y-4">
-          {/* اختيار المنتج */}
-          <div>
-            <Label required>{t("contracts.product")}</Label>
-            <Input
-              value={productSearch}
-              onChange={(e) => setProductSearch(e.target.value)}
-              placeholder={t("products.search")}
-              leftIcon={<Search className="h-4 w-4" />}
-              hasError={!!errors.productId}
-            />
-            {productOptions.length > 0 ? (
-              <Select
-                options={productOptions}
-                placeholder={productsLoading ? t("common.loading") : t("products.name")}
-                hasError={!!errors.productId}
-                className="mt-2"
-                {...register("productId", { valueAsNumber: true })}
-              />
-            ) : (
-              <p className="mt-2 text-xs text-[var(--text-muted)]">
-                {productsLoading ? t("common.loading") : t("products.noProducts")}
-              </p>
-            )}
-            <FieldError
-              error={errors.productId ? t("contracts.product") : null}
-            />
-          </div>
-
-          {/* سعر البيع + مبلغ القسط */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <Label required>{t("contracts.sellingPrice")}</Label>
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
-                inputMode="decimal"
-                hasError={!!errors.sellingPrice}
-                placeholder="0.00"
-                {...register("sellingPrice", { valueAsNumber: true })}
-              />
-              <FieldError
-                error={errors.sellingPrice ? t(errors.sellingPrice.message as never) : null}
-              />
-            </div>
-            <div>
-              <Label required>{t("contracts.amount")}</Label>
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
-                inputMode="decimal"
-                hasError={!!errors.amount}
-                placeholder={autoAmount != null ? String(autoAmount) : "0.00"}
-                {...register("amount", { valueAsNumber: true })}
-              />
-              {autoAmount != null && amount === 0 && (
-                <button
-                  type="button"
-                  onClick={() => setValue("amount", autoAmount)}
-                  className="mt-1 text-xs text-[var(--color-primary-600)] hover:underline"
-                >
-                  {t("common.apply")}: {formatDzd(autoAmount)}
-                </button>
-              )}
-              <FieldError
-                error={errors.amount ? t(errors.amount.message as never) : null}
-              />
-            </div>
-          </div>
-
-          {/* عدد الأقساط + يوم الاقتطاع */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <Label required>{t("contracts.nbrEcheance")}</Label>
-              <Input
-                type="number"
-                min="1"
-                max="120"
-                inputMode="numeric"
-                hasError={!!errors.nbrEcheance}
-                placeholder="1"
-                {...register("nbrEcheance", { valueAsNumber: true })}
-              />
-              <FieldError
-                error={errors.nbrEcheance ? t(errors.nbrEcheance.message as never) : null}
-              />
-            </div>
-            <div>
-              <Label required>{t("contracts.jourPrel")}</Label>
-              <Select
-                options={[
-                  { value: 10, label: t("debits.jourPrel10") },
-                  { value: 30, label: t("debits.jourPrel30") },
-                ]}
-                hasError={!!errors.jourPrel}
-                {...register("jourPrel", { valueAsNumber: true })}
-              />
-              <FieldError
-                error={errors.jourPrel ? t("validation.invalid") : null}
-              />
-            </div>
-          </div>
-
-          {/* تاريخ أول اقتطاع */}
-          <div>
-            <Label required>{t("contracts.ddebut")}</Label>
-            <input
-              type="date"
-              className="yc-input"
-              {...register("ddebut")}
-            />
-            <FieldError error={errors.ddebut ? t("validation.date") : null} />
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              {t("contracts.dfin")}: <span className="font-mono">{dfinPreview}</span>
-            </p>
-          </div>
-
-          {/* ملاحظات */}
-          <div>
-            <Label>{t("common.notes")}</Label>
-            <Textarea
-              rows={2}
-              maxLength={500}
-              placeholder={t("common.notes")}
-              hasError={!!errors.notes}
-              {...register("notes")}
-            />
-          </div>
-        </div>
-
-        {/* العمود الأيمن: معاينة جدول الأقساط */}
-        <div>
-          <Card className="!p-0">
-            <CardHeader
-              title={t("contracts.installmentsPreview")}
-              description={`${installmentsPreview.length} ${t("debits.installments")}`}
-              className="px-4 pt-4"
-            />
-            <div className="max-h-[400px] overflow-y-auto">
-              {installmentsPreview.length === 0 ? (
-                <div className="p-6">
-                  <EmptyState
-                    title={t("common.noData")}
-                    description={t("contracts.installmentsPreview")}
-                    icon={<CalendarClock className="h-8 w-8" />}
-                  />
-                </div>
-              ) : (
-                <table className="yc-table">
-                  <thead>
-                    <tr>
-                      <th className="text-start">#</th>
-                      <th className="text-start">{t("debits.dueDate")}</th>
-                      <th className="text-end">{t("contracts.amount")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {installmentsPreview.map((p) => (
-                      <tr key={p.sortOrder}>
-                        <td className="text-sm text-[var(--text-muted)]">{p.sortOrder}</td>
-                        <td className="font-mono text-sm text-[var(--text-primary)]">
-                          {p.dueDate}
-                        </td>
-                        <td className="text-end text-sm font-medium text-[var(--text-secondary)]">
-                          {formatDzd(p.amount)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t-2 border-[var(--border-light)]">
-                      <td colSpan={2} className="text-start text-sm font-semibold text-[var(--text-primary)]">
-                        {t("common.total")}
-                      </td>
-                      <td className="text-end font-semibold text-[var(--text-primary)]">
-                        {formatDzd(
-                          installmentsPreview.reduce((s, p) => s + p.amount, 0)
-                        )}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              )}
-            </div>
-          </Card>
-
-          {canViewCost && selectedProduct?.costPrice != null && sellingPrice > 0 && (
-            <p className="mt-3 text-xs text-[var(--text-muted)]">
-              {t("products.costPrice")}: {formatDzd(selectedProduct.costPrice)} →{" "}
-              <span className="font-semibold text-[var(--color-success-600)]">
-                {formatDzd(sellingPrice - selectedProduct.costPrice)}
-              </span>
-            </p>
-          )}
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-// ============================================================
 // Helpers مشتركة
 // ============================================================
-
-interface InstallmentPreviewItem {
-  sortOrder: number;
-  dueDate: string;
-  month: number;
-  year: number;
-  amount: number;
-  dfin: string;
-}
 
 // شارة حالة العقد/البند
 function ContractStatusBadge({ status }: { status: Contract["status"] }) {

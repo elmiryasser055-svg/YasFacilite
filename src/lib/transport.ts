@@ -1,9 +1,3 @@
-// frontend/src/lib/transport.ts
-// YasFacilite — طبقة النقل بين الـ renderer و Electron preload.
-//
-// كل استدعاء IPC يمرّ عبر هنا. لا تُستدعى window.api.* مباشرة خارج هذا الملف.
-// الفائدة: تبديل آلية النقل مستقبلاً (HTTP/WebSocket في وضع server) دون
-// تعديل أي مكون، + معالجة موحّدة للنتيجة.
 
 import type { IpcResult } from "../types";
 
@@ -22,7 +16,8 @@ declare global {
 }
 
 // ============================================================
-// خطأ موحّد للنقل
+// خطأ النقل — للأخطاء الشبكية (preload missing, no handler, timeout)
+// ✅ يُعاد المحاولة عليه مرة واحدة في useIpcQuery/useIpcMutation
 // ============================================================
 export class TransportError extends Error {
   constructor(
@@ -32,6 +27,24 @@ export class TransportError extends Error {
   ) {
     super(message);
     this.name = "TransportError";
+  }
+}
+
+// ============================================================
+// خطأ العمل — لأخطاء ok:false من الـ backend (validation, not found,
+// business rule, unauthorized, forbidden)
+// ❌ لا يُعاد المحاولة عليه (لا فائدة — الخطأ منطقي لا شبكي)
+// ============================================================
+// يمتد Error (وليس TransportError) حتى يكون:
+//   businessError instanceof TransportError === false
+// فيتخطّاه فحص إعادة المحاولة في useIpcMutation/useIpcQuery.
+export class BusinessError extends Error {
+  constructor(
+    message: string,
+    public readonly channel?: string
+  ) {
+    super(message);
+    this.name = "BusinessError";
   }
 }
 
@@ -74,8 +87,13 @@ export async function invoke<C extends string>(
 // unwrap — يفكّ IpcResult ويرمي Error على ok:false
 // ============================================================
 // للاستخدام الداخلي في ipcClient. المتصل العادي يأخذ { ok, data/error } مباشرةً.
+//
+// ⚠️ نرمي BusinessError (وليس TransportError) لأخطاء ok:false لأنها
+// أخطاء منطقية من الـ backend (validation, not found, business rule)
+// ولا يجب إعادة محاولتها. أخطاء النقل الحقيقية (preload/handler missing)
+// يرميها invoke() كـ TransportError قبل الوصول إلى unwrap.
 
 export function unwrap<T>(result: IpcResult<T>, channel?: string): T {
   if (result.ok) return result.data;
-  throw new TransportError(result.error || "خطأ غير معروف.", channel);
+  throw new BusinessError(result.error || "خطأ غير معروف.", channel);
 }

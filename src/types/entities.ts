@@ -1,6 +1,3 @@
-// frontend/src/types/entities.ts
-// YasFacilite — أنواع الكيانات (entities) المرآة لـ db/schema.ts.
-// كل type يطابق $inferSelect من Drizzle، مع renames camelCase.
 
 import type {
   Role,
@@ -127,6 +124,28 @@ export interface Product {
   deviceId: number | null;
 }
 
+// فئة الاقتطاع — لكل فئة اسم وحساب CCP خاص
+// يستقبل اقتطاعات بنودها. يوم الاقتطاع (مشتق من ddebut، 1-31) ليس
+// للفئة — تواريخ الأقساط تتبع تاريخ أول اقتطاع للبند.
+// الفئات تُسجل من التسجيل الأولي أو الإعدادات وتُجلب في الواجهة
+// من قاعدة البيانات. وصل DEMANDE DE PRELEVEMENT لبند له فئة
+// يُوجَّه لحساب الفئة (ccpAccount/ccpKey) بدل حساب المحل.
+export interface Category {
+  id: number;
+  uuid: string;
+  storeId: number;
+  name: string;               // e.g., "فئة الوكيل" — حر بدون ارتباط بيوم
+  ccpAccount: string;         // 10 digits with leading zeros
+  ccpKey: string;             // e.g., "74"
+  notes: string | null;
+  isActive: boolean;          // الموقوفة تختفي من البنود الجديدة فقط
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  version: number;
+  deviceId: number | null;
+}
+
 export interface Contract {
   id: number;
   uuid: string;
@@ -149,6 +168,9 @@ export interface ContractItem {
   storeId: number;
   contractId: number;
   productId: number | null;
+  // فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه الوصل.
+  // null = بند قديم (قبل الهجرة) أو بند على حساب المحل.
+  categoryId: number | null;
   // Snapshots (قيم وقت البيع)
   productNameSnapshot: string;
   productCostPriceSnapshot: number | null;
@@ -156,9 +178,9 @@ export interface ContractItem {
   // خطة الأقساط
   amount: number;                 // مبلغ القسط الشهري
   nbrEcheance: number;
-  jourPrel: JourPrel;
+  jourPrel: JourPrel;             // يوم الاقتطاع — مشتق من ddebut (1-31)
   ddebut: string;                 // ISO date
-  dfin: string;                   // dd/mm/yyyy display
+  dfin: string;                   // ISO date (مشتق — كما في db/schema.ts)
   // المرجع
   reference: string;              // FP + YY + NNNN + suffix
   suffix: number;
@@ -184,7 +206,7 @@ export interface Installment {
   customerNameSnapshot: string;
   amount: number;
   reference: string;
-  jourPrel: JourPrel;
+  jourPrel: JourPrel;             // يوم الاقتطاع — مشتق من ddebut (1-31)
   sortOrder: number;              // 1-based
   // تاريخ الاستحقاق
   dueDate: string;                // ISO date
@@ -201,6 +223,11 @@ export interface Installment {
   updatedAt: string;
   version: number;
   deviceId: number | null;
+  // التقسيم — تُملأ فقط في أجزاء التقسيم (القسط العادي: كلها null،
+  // والأصل المقسّم نفسه يبقى null مع status="split")
+  splitParentId: number | null;   // معرّف القسط الأصلي
+  splitIndex: number | null;      // ترتيب الجزء (1-based)
+  splitTotal: number | null;      // عدد الأجزاء الكلي (لشارة "جزء i/N")
 }
 
 export interface Payment {

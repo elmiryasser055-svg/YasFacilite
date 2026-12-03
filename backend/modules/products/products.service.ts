@@ -133,17 +133,36 @@ export async function deleteProduct(id: number, session: Session): Promise<{ suc
   return { success: true };
 }
 
+// ============================================================
+// search — بحث بالاسم / الفئة / الرقم التسلسلي
+// ============================================================
+// إصلاح خلل «مسافة في البحث ⇒ لا نتائج»:
+// 1) تطبيع النص: قصّ الفراغات الطرفية + دمج الفراغات المتعددة داخليًا،
+//    فأي مسافة زائدة (بادئة/خاتمة/مكررة) لم تعد تُفشل المطابقة.
+// 2) تقسيم النص إلى كلمات: كل كلمة يجب أن تطابق أحد الحقول
+//    (AND بين الكلمات، OR داخل الكلمة) — «climat samsung» ترجع جهازًا
+//    اسمه «Climatiseur» ماركته «Samsung» في الحقلين معًا.
+// 3) نص فارغ (أو مسافات فقط) ⇒ بلا فلتر بحث ⇒ القائمة كاملة.
+
 export async function searchProducts(input: SearchProductsInput, session: Session) {
   const db = getDb();
-  const query = `%${input.query}%`;
+
+  const normalizedQuery = input.query.trim().replace(/\s+/g, " ");
+  const tokens = normalizedQuery ? normalizedQuery.split(" ") : [];
+
+  const tokenMatches = tokens.map((token) => {
+    const pattern = `%${token}%`;
+    return or(
+      like(products.name, pattern),
+      like(products.category, pattern),
+      like(products.serialNumber, pattern)
+    );
+  });
+
   const whereClause = and(
     eq(products.storeId, session.storeId),
     isNull(products.deletedAt),
-    or(
-      like(products.name, query),
-      like(products.category, query),
-      like(products.serialNumber, query)
-    )
+    ...tokenMatches
   );
 
   const [rows, totalResult] = await Promise.all([
@@ -189,4 +208,3 @@ export async function getProductById(id: number, session: Session) {
 
   return product;
 }
-

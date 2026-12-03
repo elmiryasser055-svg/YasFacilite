@@ -220,23 +220,39 @@ export async function deleteCustomer(
 // ============================================================
 // search — بحث بالاسم / CCP / الهاتف
 // ============================================================
+// إصلاح خلل «مسافة في البحث ⇒ لا نتائج»:
+// 1) تطبيع النص: قصّ الفراغات الطرفية + دمج الفراغات المتعددة داخليًا،
+//    فأي مسافة زائدة (بادئة/خاتمة/مكررة) لم تعد تُفشل المطابقة.
+// 2) تقسيم النص إلى كلمات: كل كلمة يجب أن تطابق أحد الحقول
+//    (AND بين الكلمات، OR داخل الكلمة) — «ahmed ben» ترجع زبونًا
+//    اسمه الأول «Ahmed» ولقبه «Benali»، وهو ما كان مستحيلًا سابقًا
+//    لأن LIKE %ahmed ben% لا يطابق أي حقل منفرد.
+// 3) نص فارغ (أو مسافات فقط) ⇒ بلا فلتر بحث ⇒ القائمة كاملة.
 
 export async function searchCustomers(
   input: SearchCustomersInput,
   session: Session
 ) {
   const db = getDb();
-  const query = `%${input.query}%`;
+
+  const normalizedQuery = input.query.trim().replace(/\s+/g, " ");
+  const tokens = normalizedQuery ? normalizedQuery.split(" ") : [];
+
+  const tokenMatches = tokens.map((token) => {
+    const pattern = `%${token}%`;
+    return or(
+      like(customers.lastName, pattern),
+      like(customers.firstName, pattern),
+      like(customers.ccp, pattern),
+      like(customers.ccpNormalized, pattern),
+      like(customers.phone, pattern)
+    );
+  });
+
   const whereClause = and(
     eq(customers.storeId, session.storeId),
     isNull(customers.deletedAt),
-    or(
-      like(customers.lastName, query),
-      like(customers.firstName, query),
-      like(customers.ccp, query),
-      like(customers.ccpNormalized, query),
-      like(customers.phone, query)
-    )
+    ...tokenMatches
   );
 
   const [rows, totalResult] = await Promise.all([
@@ -293,4 +309,3 @@ export async function getCustomerById(
 
   return customer;
 }
-

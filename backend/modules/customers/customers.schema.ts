@@ -34,8 +34,10 @@ export const updateCustomerSchema = z.object({
 export const customerIdSchema = z.object({ id: z.number().int().positive() });
 
 // --- Search ---
+// .trim() يقصّ الفراغات الطرفية قبل الوصول للـ service — خط الدفاع الأول
+// ضد خلل «مسافة في البحث ⇒ لا نتائج» (الدالة نفسها تطبّع النص أيضًا).
 export const searchCustomersSchema = z.object({
-  query: z.string().max(100),
+  query: z.string().trim().max(100),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(30),
 });
@@ -44,4 +46,3 @@ export const searchCustomersSchema = z.object({
 export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
 export type UpdateCustomerInput = z.infer<typeof updateCustomerSchema>;
 export type SearchCustomersInput = z.infer<typeof searchCustomersSchema>;
-

@@ -99,8 +99,13 @@ export function ProductsPage() {
   const canViewCost = useCan("reports.costView");
 
   // البحث
+  // [إصلاح البحث بالمسافات] النص المُرسل للـ backend هو النص بعد الـ debounce
+  // وقصّ الفراغات الطرفية: كتابة مسافة (أو مسافات فقط) لا تغيّر القيمة،
+  // فلا يُطلق بحث فاشل ولا يُلوّث كاش الاستعلامات، والواجهة مطابقة للـ backend
+  // الذي يطبّع النص أيضًا (trim + دمج الفراغات الداخلية).
   const [searchInput, setSearchInput] = useState("");
-  const { debounced: debouncedQuery } = useDebounce(searchInput, SEARCH_DEBOUNCE_MS);
+  const { debounced: debouncedRawQuery } = useDebounce(searchInput, SEARCH_DEBOUNCE_MS);
+  const debouncedQuery = debouncedRawQuery.trim();
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -204,7 +209,7 @@ export function ProductsPage() {
         loadingRows={PAGE_SIZE}
         emptyTitle={t("products.noProducts")}
         emptyDescription={
-          searchInput ? t("common.noResults") : t("products.noProducts")
+          searchInput.trim() ? t("common.noResults") : t("products.noProducts")
         }
         emptyIcon={<Refrigerator className="h-8 w-8" />}
         pagination={

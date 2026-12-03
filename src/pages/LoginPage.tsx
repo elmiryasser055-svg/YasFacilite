@@ -1,6 +1,3 @@
-// frontend/src/pages/LoginPage.tsx
-// YasFacilite — صفحة تسجيل الدخول.
-// تستعمل: auth:login → تحفظ الجلسة في authStore → redirect لـ /dashboard.
 
 import { useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -8,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "react-hot-toast";
+import { motion, useAnimationControls } from "framer-motion";
 import { User, KeyRound, Languages, Sun, Moon } from "lucide-react";
 
 import { ipcClient } from "../lib/ipcClient";
@@ -16,6 +14,12 @@ import { useUiStore } from "../store/uiStore";
 import { useTheme } from "../hooks/useTheme";
 import { changeLanguage } from "../i18n";
 import { Button, Input, Label, FieldError, Card } from "../components/ui";
+import {
+  fadeInUp,
+  shakeVariants,
+  usePrefersReducedMotion,
+  motionOrStatic,
+} from "../lib/animations";
 import type { LoginInput } from "../types";
 import imageLogo from "../../public/yasfacilite.png";
 
@@ -32,6 +36,8 @@ export default function LoginPage() {
   const setSession = useAuthStore((s) => s.setSession);
   const language = useUiStore((s) => s.language);
   const { theme, toggle: toggleTheme } = useTheme();
+  const reduced = usePrefersReducedMotion();
+  const controls = useAnimationControls();
 
   // الوجهة بعد تسجيل الدخول (إن أتينا من redirect بسبب auth gate)
   const from =
@@ -62,6 +68,10 @@ export default function LoginPage() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : t("auth.loginFailed");
       toast.error(msg);
+      // اهتزاز البطاقة عند فشل تسجيل الدخول (إلا لو يفضّل تقليل الحركة)
+      if (!reduced) {
+        void controls.start("shake");
+      }
     }
   };
 
@@ -74,9 +84,19 @@ export default function LoginPage() {
       className="flex min-h-screen items-center justify-center p-4"
       dir={language === "ar" ? "rtl" : "ltr"}
     >
-      <div className="w-full max-w-md animate-fade-in-up">
-        {/* شعار */}
-        <div className="mb-6 flex flex-col items-center gap-3 text-center">
+      <motion.div
+        variants={motionOrStatic(fadeInUp, reduced)}
+        initial="hidden"
+        animate="show"
+        className="w-full max-w-md"
+      >
+        {/* شعار — slide-down بتأخير طفيف */}
+        <motion.div
+          className="mb-6 flex flex-col items-center gap-3 text-center"
+          initial={reduced ? false : { opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={reduced ? { duration: 0.01 } : { duration: 0.4, delay: 0.1 }}
+        >
           <img
             src={imageLogo}
             alt={t("common.appName")}
@@ -86,58 +106,76 @@ export default function LoginPage() {
           <p className="text-sm text-[var(--text-muted)]">
             {t("auth.welcomeBack")}
           </p>
-        </div>
+        </motion.div>
 
-        <Card className="!p-7">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-            <div>
-              <Label required>{t("auth.username")}</Label>
-              <Input
-                leftIcon={<User className="h-4 w-4" />}
-                placeholder={t("auth.username")}
-                hasError={!!errors.username}
-                autoComplete="username"
-                {...register("username")}
-              />
-              <FieldError
-                error={errors.username ? t("auth.username") : null}
-              />
-            </div>
+        {/* بطاقة تسجيل الدخول — مع shake عند الخطأ */}
+        <motion.div
+          animate={controls}
+          variants={shakeVariants}
+          initial="show"
+        >
+          <Card className="!p-7">
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+              <div>
+                <Label required>{t("auth.username")}</Label>
+                <Input
+                  leftIcon={<User className="h-4 w-4" />}
+                  placeholder={t("auth.username")}
+                  hasError={!!errors.username}
+                  autoComplete="username"
+                  {...register("username")}
+                />
+                <FieldError
+                  error={errors.username ? t("auth.username") : null}
+                />
+              </div>
 
-            <div>
-              <Label required>{t("auth.password")}</Label>
-              <Input
-                type="password"
-                leftIcon={<KeyRound className="h-4 w-4" />}
-                placeholder="••••••"
-                hasError={!!errors.password}
-                autoComplete="current-password"
-                {...register("password")}
-              />
-              <FieldError
-                error={errors.password ? t("auth.password") : null}
-              />
-            </div>
+              <div>
+                <Label required>{t("auth.password")}</Label>
+                <Input
+                  type="password"
+                  leftIcon={<KeyRound className="h-4 w-4" />}
+                  placeholder="••••••"
+                  hasError={!!errors.password}
+                  autoComplete="current-password"
+                  {...register("password")}
+                />
+                <FieldError
+                  error={errors.password ? t("auth.password") : null}
+                />
+              </div>
 
-            <Button type="submit" fullWidth size="lg" isLoading={isSubmitting}>
-              {t("auth.signIn")}
-            </Button>
-          </form>
-        </Card>
+              <Button type="submit" fullWidth size="lg" isLoading={isSubmitting}>
+                {t("auth.signIn")}
+              </Button>
+            </form>
+          </Card>
+        </motion.div>
 
-        {/* تبديل اللغة + الثيم */}
-        <div className="mt-4 flex justify-center gap-2">
-          <button
+        {/* تبديل اللغة + الثيم — ظهور تدريجي */}
+        <motion.div
+          className="mt-4 flex justify-center gap-2"
+          initial={reduced ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={reduced ? { duration: 0.01 } : { duration: 0.3, delay: 0.3 }}
+        >
+          <motion.button
             type="button"
             onClick={toggleLang}
+            whileTap={reduced ? undefined : { scale: 0.95 }}
+            whileHover={reduced ? undefined : { scale: 1.05 }}
+            transition={reduced ? { duration: 0.01 } : { duration: 0.15 }}
             className="yc-theme-toggle flex items-center gap-2 rounded-lg px-3 py-2 text-sm"
           >
             <Languages className="h-4 w-4" />
             {language === "ar" ? "Français" : "العربية"}
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="button"
             onClick={toggleTheme}
+            whileTap={reduced ? undefined : { scale: 0.95 }}
+            whileHover={reduced ? undefined : { scale: 1.05 }}
+            transition={reduced ? { duration: 0.01 } : { duration: 0.15 }}
             className="yc-theme-toggle rounded-lg p-2"
             aria-label={
               theme === "dark" ? t("layout.lightMode") : t("layout.darkMode")
@@ -151,9 +189,9 @@ export default function LoginPage() {
             ) : (
               <Moon className="h-4 w-4" />
             )}
-          </button>
-        </div>
-      </div>
+          </motion.button>
+        </motion.div>
+      </motion.div>
     </div>
   );
 }

@@ -1,0 +1,224 @@
+
+import { useEffect, useState } from "react";
+import type { Variants } from "framer-motion";
+
+// ============================================================
+// Easing curves (cubic bezier)
+// ============================================================
+// BezierDefinition في framer-motion هو [number, number, number, number].
+const EASE_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1];
+const EASE_IN_OUT: [number, number, number, number] = [0.65, 0, 0.35, 1];
+const EASE_BOUNCE: [number, number, number, number] = [0.34, 1.56, 0.64, 1];
+
+// ============================================================
+// Hooks — RTL
+// ============================================================
+
+// يرجع true إذا كانت اللغة الحالية RTL.
+export function isRTL(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.documentElement.dir === "rtl";
+}
+
+// Hook يتابع تغيّر dir (يُحدَّث عند تبديل اللغة).
+export function useIsRTL(): boolean {
+  const [rtl, setRTL] = useState(false);
+  useEffect(() => {
+    const update = () => setRTL(document.documentElement.dir === "rtl");
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["dir"],
+    });
+    return () => observer.disconnect();
+  }, []);
+  return rtl;
+}
+
+// ============================================================
+// Hooks — responsive
+// ============================================================
+
+// lg breakpoint (1024px) مطابق لـ tailwind config.
+export function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return window.matchMedia("(min-width: 1024px)").matches;
+  });
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const handler = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  return isDesktop;
+}
+
+// ============================================================
+// Hooks — prefers-reduced-motion (accessibility)
+// ============================================================
+
+export function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const handler = () => setReduced(mq.matches);
+    handler();
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+  return reduced;
+}
+
+// ============================================================
+// Shared Variants — Fade
+// ============================================================
+
+export const fadeIn: Variants = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: 0.25, ease: EASE_OUT } },
+  exit: { opacity: 0, transition: { duration: 0.15 } },
+};
+
+// الأكثر استخدامًا للصفحات/البطاقات
+export const fadeInUp: Variants = {
+  hidden: { opacity: 0, y: 16 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: EASE_OUT } },
+  exit: { opacity: 0, y: -8, transition: { duration: 0.2, ease: EASE_IN_OUT } },
+};
+
+export const fadeInDown: Variants = {
+  hidden: { opacity: 0, y: -12 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE_OUT } },
+  exit: { opacity: 0, y: -12, transition: { duration: 0.15 } },
+};
+
+export const fadeInScale: Variants = {
+  hidden: { opacity: 0, scale: 0.96 },
+  show: { opacity: 1, scale: 1, transition: { duration: 0.3, ease: EASE_OUT } },
+  exit: { opacity: 0, scale: 0.96, transition: { duration: 0.15 } },
+};
+
+// ============================================================
+// Scale — Modals, Dialogs
+// ============================================================
+export const scaleIn: Variants = {
+  hidden: { opacity: 0, scale: 0.9 },
+  show: { opacity: 1, scale: 1, transition: { duration: 0.25, ease: EASE_BOUNCE } },
+  exit: { opacity: 0, scale: 0.95, transition: { duration: 0.15 } },
+};
+
+// ============================================================
+// Slide — RTL-aware
+// ============================================================
+
+// RTL: يأتي من اليمين (x موجب)؛ LTR: من اليسار (x سالب).
+export function slideInFromEdge(rtl: boolean): Variants {
+  const x = rtl ? 24 : -24;
+  return {
+    hidden: { opacity: 0, x },
+    show: { opacity: 1, x: 0, transition: { duration: 0.3, ease: EASE_OUT } },
+    exit: { opacity: 0, x, transition: { duration: 0.2 } },
+  };
+}
+
+// ============================================================
+// Stagger — parent يحرّك الأطفال بتأخير متدرج
+// ============================================================
+export const staggerContainer: Variants = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.05,
+      delayChildren: 0.05,
+    },
+  },
+};
+
+export const staggerItem: Variants = {
+  hidden: { opacity: 0, y: 12 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE_OUT } },
+};
+
+// ============================================================
+// Drawer — RTL-aware (Sidebar)
+// ============================================================
+
+// RTL: يخرج من اليمين؛ LTR: من اليسار.
+export function drawerVariants(rtl: boolean): Variants {
+  const x = rtl ? "100%" : "-100%";
+  return {
+    hidden: { x },
+    show: { x: 0, transition: { duration: 0.35, ease: EASE_OUT } },
+    exit: { x, transition: { duration: 0.25, ease: EASE_IN_OUT } },
+  };
+}
+
+// ============================================================
+// Backdrop — Modal/Drawer overlay
+// ============================================================
+export const backdropVariants: Variants = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: 0.25 } },
+  exit: { opacity: 0, transition: { duration: 0.2 } },
+};
+
+// ============================================================
+// Toast
+// ============================================================
+export const toastVariants: Variants = {
+  hidden: { opacity: 0, y: -20, scale: 0.95 },
+  show: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: { duration: 0.3, ease: EASE_BOUNCE },
+  },
+  exit: { opacity: 0, y: -20, scale: 0.95, transition: { duration: 0.2 } },
+};
+
+// ============================================================
+// Page transition — يُستعمل مع AnimatePresence في AppLayout
+// ============================================================
+export const pageVariants: Variants = {
+  hidden: { opacity: 0, y: 8 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE_OUT } },
+  exit: { opacity: 0, y: -8, transition: { duration: 0.15, ease: EASE_IN_OUT } },
+};
+
+// ============================================================
+// Shake — خطأ في النموذج
+// ============================================================
+export const shakeVariants: Variants = {
+  show: { x: 0 },
+  shake: {
+    x: [0, -6, 6, -4, 4, 0],
+    transition: { duration: 0.4, ease: EASE_IN_OUT },
+  },
+};
+
+// ============================================================
+// tapProps — يُستعمل كـ spread على motion.button
+// ============================================================
+// مثال: <motion.button {...tapProps} onClick={...} />
+export const tapProps = {
+  whileTap: { scale: 0.96 },
+  whileHover: { scale: 1.02 },
+  transition: { duration: 0.15 },
+};
+
+// ============================================================
+// motionOrStatic — يرجع variants بلا حركة لو المستخدم يفضّل تقليل الحركة
+// ============================================================
+export function motionOrStatic(variants: Variants, reduced: boolean): Variants {
+  if (!reduced) return variants;
+  return {
+    hidden: { opacity: 0 },
+    show: { opacity: 1, transition: { duration: 0.01 } },
+    exit: { opacity: 0, transition: { duration: 0.01 } },
+  };
+}

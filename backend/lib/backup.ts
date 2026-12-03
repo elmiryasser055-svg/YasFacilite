@@ -1,6 +1,3 @@
-// backend/lib/backup.ts
-// YasFacilite — النسخ الاحتياطي التلقائي واليدوي.
-// مطابق لـ ProjectAnalysis.md قسم P0 #11.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -39,6 +36,10 @@ export function backupDatabase(dbPath: string, reason: string = "auto"): string 
   const backupDir = getBackupDir();
   fs.mkdirSync(backupDir, { recursive: true });
 
+  if (!dbPath) {
+    logger.error("[backup] DB_PATH فارغ — لا يمكن إنشاء النسخة.");
+    return null;
+  }
   if (!fs.existsSync(dbPath)) {
     logger.warn(`[backup] DB not found: ${dbPath}`);
     return null;
@@ -47,18 +48,30 @@ export function backupDatabase(dbPath: string, reason: string = "auto"): string 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const backupName = `app-${reason}-${timestamp}.sqlite`;
   const backupPath = path.join(backupDir, backupName);
+  // 🔧 نسخ ذرّ: ملف مؤقت ثم rename — لا نسخة ناقصة عند الانقطاع
+  const tmpPath = `${backupPath}.tmp`;
 
   try {
     // نسخ ملف القاعدة (WAL mode قد يكون له ملف -wal و -shm)
-    fs.copyFileSync(dbPath, backupPath);
+    fs.copyFileSync(dbPath, tmpPath);
     const walPath = `${dbPath}-wal`;
     if (fs.existsSync(walPath)) {
-      fs.copyFileSync(walPath, `${backupPath}-wal`);
+      fs.copyFileSync(walPath, `${tmpPath}-wal`);
+    }
+    // الرفع الذرّ للملف الرئيسي ثم ملف WAL المرتبط
+    fs.renameSync(tmpPath, backupPath);
+    if (fs.existsSync(`${tmpPath}-wal`)) {
+      fs.renameSync(`${tmpPath}-wal`, `${backupPath}-wal`);
     }
     logger.info(`[backup] نسخة احتياطية: ${backupPath} (سبب: ${reason})`);
     pruneOldBackups(backupDir);
     return backupPath;
   } catch (err) {
+    // تنظيف الملفات المؤقتة عند الفشل
+    try {
+      fs.rmSync(tmpPath, { force: true });
+      fs.rmSync(`${tmpPath}-wal`, { force: true });
+    } catch { /* ignore */ }
     logger.error(`[backup] فشل النسخ الاحتياطي`, err);
     return null;
   }
@@ -95,13 +108,21 @@ export function pruneOldBackups(backupDir: string, keep: number = MAX_BACKUPS): 
 // استعادة نسخة احتياطية
 // ============================================================
 
+// ⚠️ يجب أن تكون القاعدة مغلقة قبل الاستدعاء
+// (backup.service.ts يتولى closeDatabase → restoreBackup → initDatabase).
 export function restoreBackup(backupPath: string, dbPath: string): boolean {
   try {
     if (!fs.existsSync(backupPath)) {
       logger.error(`[backup] ملف النسخة غير موجود: ${backupPath}`);
       return false;
     }
-    // إغلاق DB يجب أن يتم قبل الاستعادة (يُستدعى من main.ts)
+
+    // 🔧 حذف -wal/-shm القديمين للوجهة قبل النسخ:
+    // لو بقيا، يعيد SQLite تشغيل WAL قديم فوق النسخة المستعادة
+    // فتعود بيانات قديمة أو تُرفض القاعدة كمعطوبة.
+    fs.rmSync(`${dbPath}-wal`, { force: true });
+    fs.rmSync(`${dbPath}-shm`, { force: true });
+
     fs.copyFileSync(backupPath, dbPath);
     const walPath = `${backupPath}-wal`;
     if (fs.existsSync(walPath)) {
@@ -116,7 +137,7 @@ export function restoreBackup(backupPath: string, dbPath: string): boolean {
 }
 
 // ============================================================
-// تصدير/استيراد CSV/Excel (يدوي)
+// قائمة النسخ المتوفرة
 // ============================================================
 
 export function listBackups(): { name: string; path: string; size: number; date: Date }[] {
@@ -139,4 +160,3 @@ export function listBackups(): { name: string; path: string; size: number; date:
       };
     });
 }
-

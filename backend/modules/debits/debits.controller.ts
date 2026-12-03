@@ -8,6 +8,8 @@ import {
   exportBalayageSchema,
   importRetourSchema,
   updateInstallmentStatusSchema,
+  splitInstallmentSchema,
+  unsplitInstallmentSchema,
 } from "./debits.schema";
 import * as debitsService from "./debits.service";
 
@@ -47,3 +49,20 @@ export const updateStatusController = requireAuth(async (input, session) =>
   )(input)
 );
 
+// تقسيم قسط — debits.split (المالك دائمًا)
+export const splitInstallmentController = requireAuth(
+  requirePermission("debits.split", async (input, session) =>
+    withValidation(splitInstallmentSchema, (validInput) =>
+      debitsService.splitInstallment(validInput, session)
+    )(input)
+  )
+);
+
+// إلغاء تقسيم — نفس صلاحية التقسيم debits.split
+export const unsplitInstallmentController = requireAuth(
+  requirePermission("debits.split", async (input, session) =>
+    withValidation(unsplitInstallmentSchema, (validInput) =>
+      debitsService.unsplitInstallment(validInput, session)
+    )(input)
+  )
+);
