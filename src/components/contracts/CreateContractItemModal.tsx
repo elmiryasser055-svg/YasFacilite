@@ -1,5 +1,4 @@
-
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -13,7 +12,6 @@ import {
   Label,
   FieldError,
   Textarea,
-  Select,
   Modal,
   Card,
   CardHeader,
@@ -50,12 +48,13 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 // ============================================================
 // نموذج إنشاء بند — مطابق لـ createContractItemSchema في الـ backend
+// ملاحظة: المنتج يُدار خارج react-hook-form (selectedProductId +
+// productSearch) لأنه إما اختيار من الكتالوج أو اسم مكتوب حرًا —
+// والتحقق "أحدهما موجود" يتم في زر الحفظ المعطّل عند الفراغ + الـ backend.
 // ============================================================
 const contractItemSchema = z.object({
   customerId: z.number().int().positive("contracts.customer"),
-  productId: z.number().int().positive("contracts.product"),
-  // فئة الاقتطاع — اختيارية (null = حساب المحل)
-  categoryId: z.number().int().positive().nullable().optional(),
+  // فئة الاقتطاع — اختيارية (null = حساب المحل) — تُدار خارج النموذج
   sellingPrice: z.number().positive("validation.positive"),
   amount: z.number().positive("validation.positive"),
   nbrEcheance: z
@@ -91,6 +90,14 @@ export function CreateContractItemModal({
   // فئة الاقتطاع المختارة (خارج react-hook-form)
   const [categoryId, setCategoryId] = useState<number | null>(null);
 
+  // المنتج — الاسم المكتوب + الاختيار من الكتالوج (خارج react-hook-form):
+  //   - اختيار اقتراح → productId يُرسل، والسعر المقترح يملأ حقل السعر
+  //   - عدم الاختيار → productName يُرسل كما كُتب (بند بلا منتج مرتبط)
+  const [productSearch, setProductSearch] = useState("");
+  const [selectedProductId, setSelectedProductId] = useState<number | null>(
+    null
+  );
+
   // قائمة الفئات النشطة — تُجلب من قاعدة البيانات (سجّلها المستخدم
   // في التسجيل الأولي أو الإعدادات) لعرض وجهة الاستقطاع
   // (اسم الفئة + حسابها CCP).
@@ -107,8 +114,7 @@ export function CreateContractItemModal({
     [allCategories, categoryId]
   );
 
-  // بحث المنتجات داخل النافذة
-  const [productSearch, setProductSearch] = useState("");
+  // بحث المنتجات (اقتراحات الكتالوج أثناء الكتابة)
   const { debounced: debouncedProductQuery } = useDebounce(productSearch, SEARCH_DEBOUNCE_MS);
   const { data: productsData, isLoading: productsLoading } = useIpcQuery(
     "products:search",
@@ -118,10 +124,39 @@ export function CreateContractItemModal({
 
   const createMutation = useIpcMutation("contracts:createItem", {
     onSuccess: (created) => {
+      // [تشخيص] علامة إصدار خدمة العقود — يجب أن تظهر v3-free-product-name.
+      // undefined = النسخة المشغّلة من contracts.service.ts قديمة.
+      const sv = (created as { serviceVersion?: string } | null)?.serviceVersion;
+      console.log(
+        `[CreateContractItemModal] تم الحفظ — serviceVersion=${sv ?? "غير موجودة (باك-إند قديم!)"}`,
+        { serviceVersion: sv, reference: created?.reference }
+      );
+      if (!sv) {
+        toast.error(
+          "الباك-إند قديم — استبدل contracts.service.ts و contracts.schema.ts بالنسخة المرسلة ثم أعد تشغيل التطبيق",
+          { duration: 6000 }
+        );
+      }
       toast.success(t("contracts.created"));
       onSuccess(created);
     },
-    onError: (err) => toast.error(translateError(err, t)),
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err ?? "");
+      // [تشخيص] "Required" هي رسالة Zod الافتراضية لحقل إلزامي استلم
+      // undefined — مع المنتج الحر (productId غير مُرسل) تعني حصرًا أن
+      // contracts.schema.ts المشغّل لا يزال يطلب productId (النسخة القديمة).
+      if (msg === "Required") {
+        console.error(
+          "[CreateContractItemModal] create error: الباك-إند رفض الطلب برسالة «Required» — contracts.schema.ts القديم لا يزال يطلب productId"
+        );
+        toast.error(
+          "الباك-إند قديم: contracts.schema.ts لا يزال يطلب اختيار المنتج من الكتالوج — استبدله بالنسخة المرسلة (productId اختياري) وأعد تشغيل التطبيق",
+          { duration: 6000 }
+        );
+      } else {
+        toast.error(translateError(err, t));
+      }
+    },
   });
 
   const {
@@ -134,8 +169,6 @@ export function CreateContractItemModal({
     resolver: zodResolver(contractItemSchema),
     defaultValues: {
       customerId: customer.id,
-      productId: 0,
-      categoryId: null,
       sellingPrice: 0,
       amount: 0,
       nbrEcheance: 1,
@@ -146,32 +179,39 @@ export function CreateContractItemModal({
 
   // مراقبة القيم للمعاينة الحيّة
   const watchedValues = watch();
-  const productId = Number(watchedValues.productId);
   const sellingPrice = Number(watchedValues.sellingPrice);
   const amount = Number(watchedValues.amount);
   const nbrEcheance = Number(watchedValues.nbrEcheance);
   const ddebut = watchedValues.ddebut;
 
-  // المنتج المختار (لعرض اسمه + سعره المقترح كقيمة افتراضية)
+  // المنتج المختار من الكتالوج (لعرض اسمه + سعره + تكلفته في المعاينة)
   const selectedProduct: Product | undefined = useMemo(
-    () => productsData?.items.find((p) => p.id === productId),
-    [productsData, productId]
+    () =>
+      selectedProductId != null
+        ? (productsData?.items ?? []).find((p) => p.id === selectedProductId)
+        : undefined,
+    [productsData, selectedProductId]
   );
 
-  // عند اختيار منتج، عبّئ سعر البيع بالسعر المقترح إن كان فارغًا
-  useEffect(() => {
-    if (selectedProduct?.suggestedPrice != null && sellingPrice === 0) {
-      setValue("sellingPrice", selectedProduct.suggestedPrice);
+  // اختيار منتج من الكتالوج — يملأ السعر المقترح إن كان حقل السعر فارغًا
+  function handlePickProduct(p: Product) {
+    setSelectedProductId(p.id);
+    setProductSearch(p.name);
+    if (sellingPrice === 0 && p.suggestedPrice != null) {
+      setValue("sellingPrice", p.suggestedPrice);
     }
-  }, [selectedProduct, sellingPrice, setValue]);
+  }
 
   // الفئة تحدد حساب CCP المُوجَّه إليه الوصل فقط — تصنيف العقود
   // بالفئات المسجلة في قاعدة البيانات. لا يوم 10/30: تواريخ الأقساط
   // تتبع تاريخ أول اقتطاع (ddebut) في نفس يوم كل شهر.
   function handleCategoryChange(nextId: number | null) {
     setCategoryId(nextId);
-    setValue("categoryId", nextId);
   }
+
+  // المنتج جاهز للإرسال؟ اختيار من الكتالوج أو اسم مكتوب — أحدهما يكفي
+  const productReady =
+    selectedProductId != null || productSearch.trim() !== "";
 
   // حساب تلقائي لمبلغ القسط = سعر البيع / عدد الأقساط (اقتراح فقط — قابل للتعديل)
   const autoAmount = useMemo(() => {
@@ -214,12 +254,6 @@ export function CreateContractItemModal({
     ? installmentsPreview[installmentsPreview.length - 1].dueDate
     : "—";
 
-  // خيارات المنتجات للـ Select
-  const productOptions = (productsData?.items ?? []).map((p) => ({
-    value: p.id,
-    label: `${p.name}${p.suggestedPrice != null ? ` — ${formatDzd(p.suggestedPrice)}` : ""}`,
-  }));
-
   return (
     <Modal
       open
@@ -236,7 +270,7 @@ export function CreateContractItemModal({
             type="submit"
             form="contract-item-form"
             isLoading={createMutation.isLoading}
-            disabled={createMutation.isLoading || productId === 0}
+            disabled={createMutation.isLoading || !productReady}
           >
             {t("common.save")}
           </Button>
@@ -245,50 +279,107 @@ export function CreateContractItemModal({
     >
       <form
         id="contract-item-form"
-        onSubmit={handleSubmit((values) =>
+        onSubmit={handleSubmit((values) => {
+          const trimmedName = productSearch.trim();
           createMutation.mutateAsync({
-            ...values,
-            categoryId: categoryId,
+            customerId: customer.id,
+            // المنتج: اختيار من الكتالوج → productId، أو اسم مكتوب حرًا
+            // → productName (الباك-إند يقبل أحدهما — refine في schema)
+            productId: selectedProductId ?? undefined,
+            productName: selectedProductId == null ? trimmedName : undefined,
+            categoryId,
+            sellingPrice: values.sellingPrice,
+            amount: values.amount,
+            nbrEcheance: values.nbrEcheance,
+            ddebut: values.ddebut,
             notes: values.notes ? values.notes : undefined,
-          })
-        )}
+            // as never: حتى تحديث CreateContractItemInput في types/ipc.ts
+            // (productId?: number + productName?: string) — بعدها يمكن حذفه
+          } as never);
+        })}
         className="grid grid-cols-1 gap-5 lg:grid-cols-2"
       >
         {/* العمود الأيسر: الحقول */}
         <div className="space-y-4">
-          {/* اختيار المنتج */}
-          <div>
+          {/* المنتج — حقل حر: اكتب الاسم فقط أو اختر من اقتراحات الكتالوج.
+              الكتابة تعرض الاقتراحات؛ اختيار اقتراح يملأ السعر المقترح،
+              وتعديل النص بعد الاختيار يلغيه ويعيد الاسم الحر. */}
+          <div className="relative">
             <Label required>{t("contracts.product")}</Label>
             <Input
               value={productSearch}
-              onChange={(e) => setProductSearch(e.target.value)}
+              onChange={(e) => {
+                setProductSearch(e.target.value);
+                setSelectedProductId(null); // تعديل النص يلغي اختيار الكتالوج
+              }}
               placeholder={t("products.search")}
               leftIcon={<Search className="h-4 w-4" />}
-              hasError={!!errors.productId}
             />
-            {productOptions.length > 0 ? (
-              <Select
-                options={productOptions}
-                placeholder={productsLoading ? t("common.loading") : t("products.name")}
-                hasError={!!errors.productId}
-                className="mt-2"
-                {...register("productId", { valueAsNumber: true })}
-              />
-            ) : (
-              <p className="mt-2 text-xs text-[var(--text-muted)]">
-                {productsLoading ? t("common.loading") : t("products.noProducts")}
+            {/* اقتراحات الكتالوج — اختيارية: يمكن تجاهلها وإرسال الاسم كما كُتب */}
+            {selectedProductId == null &&
+              productSearch.trim() !== "" &&
+              (productsData?.items.length ?? 0) > 0 && (
+                <div className="absolute inset-x-0 top-full z-10 mt-1 max-h-48 overflow-y-auto rounded-lg border border-[var(--border-light)] shadow-lg">
+                  {(productsData?.items ?? []).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handlePickProduct(p)}
+                      className="flex w-full items-center justify-between gap-3 px-3 py-2 text-start text-sm hover:bg-[var(--bg-hover)]"
+                    >
+                      <span className="truncate text-[var(--text-primary)]">
+                        {p.name}
+                      </span>
+                      {p.suggestedPrice != null && (
+                        <span className="shrink-0 font-mono text-xs text-[var(--text-muted)]">
+                          {formatDzd(p.suggestedPrice)}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            {productsLoading && productSearch.trim() !== "" && (
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                {t("common.loading")}
               </p>
             )}
-            <FieldError
-              error={errors.productId ? t("contracts.product") : null}
-            />
+            {/* شارة الاختيار من الكتالوج — مع إمكانية التراجع للاسم الحر */}
+            {selectedProductId != null && selectedProduct && (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--color-primary-200)] bg-[var(--color-primary-50)] px-3 py-2 text-sm">
+                <span className="truncate text-[var(--text-primary)]">
+                  {selectedProduct.name}
+                  {selectedProduct.suggestedPrice != null && (
+                    <span className="mr-2 font-mono text-xs text-[var(--text-muted)]">
+                      {formatDzd(selectedProduct.suggestedPrice)}
+                    </span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="shrink-0 text-xs text-[var(--color-danger-600)] hover:underline"
+                  onClick={() => setSelectedProductId(null)}
+                >
+                  {t("common.cancel")}
+                </button>
+              </div>
+            )}
+            {/* لا منتج مطابق في الكتالوج — الاسم سيُسجَّل كما كُتب */}
+            {!productsLoading &&
+              selectedProductId == null &&
+              productSearch.trim() !== "" &&
+              (productsData?.items.length ?? 0) === 0 && (
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  لا يوجد منتج مطابق في الكتالوج — سيُسجَّل الاسم «
+                  {productSearch.trim()}» كما كُتب دون ربط بمنتج.
+                </p>
+              )}
           </div>
 
           {/* ⭐ فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه الوصل */}
           <CategorySelect
             value={categoryId}
             onChange={handleCategoryChange}
-            error={errors.categoryId ? t("contracts.categoryRequired") : undefined}
           />
 
           {/* سعر البيع + مبلغ القسط */}
@@ -434,6 +525,18 @@ export function CreateContractItemModal({
               )}
             </div>
           </Card>
+
+          {/* ملخص المنتج — المختار من الكتالوج أو الاسم الحر المُسجَّل */}
+          <div className="mt-3 rounded-lg border border-[var(--border-light)] bg-[var(--bg-hover)] p-3 text-xs text-[var(--text-secondary)]">
+            <span className="font-semibold text-[var(--text-primary)]">
+              {t("contracts.product")}:
+            </span>{" "}
+            {selectedProduct
+              ? selectedProduct.name
+              : productSearch.trim()
+                ? `« ${productSearch.trim()} » — إدخال يدوي`
+                : "—"}
+          </div>
 
           {/* وجهة الاستقطاع — وضوح فوري للمستخدم */}
           {selectedCategory && (

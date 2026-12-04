@@ -95,13 +95,13 @@ export const NAV_ITEMS: NavItem[] = [
     requiredPermissions: ["backup.export", "backup.import"],
     enabled: true,
   },
-  {
-    path: "/license",
-    labelKey: "layout.license",
-    icon: KeyRound,
-    requiredPermissions: ["licensing.manage"],
-    enabled: true,
-  },
+  // {
+  //   path: "/license",
+  //   labelKey: "layout.license",
+  //   icon: KeyRound,
+  //   requiredPermissions: ["licensing.manage"],
+  //   enabled: true,
+  // },
   {
     path: "/settings",
     labelKey: "layout.settings",

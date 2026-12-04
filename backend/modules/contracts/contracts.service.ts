@@ -24,6 +24,11 @@ import { NotFoundError, BusinessRuleError } from "../../middleware/errors";
 import type { Session } from "../../lib/auth";
 import type { CreateContractItemInput } from "./contracts.schema";
 
+// علامة إصدار خدمة العقود — للتشخيص فقط: تُرفق مع كل بند مُنشأ.
+// إن لم تظهر في نتيجة الحفظ (serviceVersion) فالنسخة المشغّلة من هذا
+// الملف قديمة (لم تُنسخ أو التطبيق لم يُعاد تشغيله).
+const CONTRACTS_SERVICE_VERSION = "v3-free-product-name";
+
 // ============================================================
 // createContractItem — القلب: عقد + بند + أقساط في transaction
 // ============================================================
@@ -53,25 +58,44 @@ export async function createContractItem(
       throw new NotFoundError("الزبون غير موجود.");
     }
 
-    // 2. التحقق من المنتج
-    const product = tx
-      .select()
-      .from(products)
-      .where(
-        and(
-          eq(products.id, input.productId),
-          eq(products.storeId, session.storeId),
-          isNull(products.deletedAt)
-        )
-      )
-      .limit(1)
-      .all()[0];
+    // 2. المنتج — إما اختيار من الكتالوج (productId) أو اسم حر مكتوب
+    //    (productName). productId nullable في المخطط عمدًا: البند يحفظ
+    //    snapshot الاسم وسعر التكلفة وقت البيع، والمنتج نفسه قد لا يوجد
+    //    في الكتالوج إطلاقًا (بند بجهاز مبيع يدويًا مثلًا).
+    let product: typeof products.$inferSelect | null = null;
+    if (input.productId != null) {
+      product =
+        tx
+          .select()
+          .from(products)
+          .where(
+            and(
+              eq(products.id, input.productId),
+              eq(products.storeId, session.storeId),
+              isNull(products.deletedAt)
+            )
+          )
+          .limit(1)
+          .all()[0] ?? null;
 
-    if (!product) {
-      throw new NotFoundError("المنتج غير موجود.");
+      if (!product) {
+        throw new NotFoundError("المنتج غير موجود.");
+      }
     }
 
-    // 2.5 (جديد — الفئات) التحقق من الفئة إن أُرسلت
+    // اسم المنتج المُحفظ في snapshot — من الكتالوج أو الاسم المكتوب حرًا.
+    // (الـ schema يضمن وجود أحدهما عبر refine — هذا حاجز دفاعي إضافي)
+    const productNameSnapshot = product
+      ? product.name
+      : (input.productName ?? "").trim();
+
+    if (!productNameSnapshot) {
+      throw new BusinessRuleError(
+        "المنتج مطلوب — اختر من القائمة أو اكتب اسم المنتج."
+      );
+    }
+
+    // 2.5 (الفئات) التحقق من الفئة إن أُرسلت
     //     الفئة تحدد حساب CCP المُوجَّه إليه وصل الاستقطاع فقط —
     //     تصنيف العقود بالفئات المسجلة في قاعدة البيانات. تواريخ
     //     الأقساط تتبع ddebut ولا علاقة لليوم بالفئة.
@@ -233,6 +257,7 @@ export async function createContractItem(
     const dfin = computeDFin(ddebutDate, input.nbrEcheance, jourPrel);
 
     // 9. إنشاء البند
+    //    productId = null عند الاسم الحر — snapshot يحمل كل شيء وقت البيع.
     const itemUuid = generateUuid();
     const item = tx
       .insert(contractItems)
@@ -240,10 +265,10 @@ export async function createContractItem(
         uuid: itemUuid,
         storeId: session.storeId,
         contractId: contract.id,
-        productId: input.productId,
+        productId: input.productId ?? null,
         categoryId: input.categoryId ?? null,
-        productNameSnapshot: product.name,
-        productCostPriceSnapshot: product.costPrice ?? null,
+        productNameSnapshot,
+        productCostPriceSnapshot: product?.costPrice ?? null,
         sellingPrice: input.sellingPrice,
         amount: input.amount,
         nbrEcheance: input.nbrEcheance,
@@ -312,7 +337,8 @@ export async function createContractItem(
       });
     }
 
-    return item;
+    // علامة الإصدار تُرفق بالنتيجة (حقل runtime للتشخيص — لا يُخزن في القاعدة)
+    return { ...item, serviceVersion: CONTRACTS_SERVICE_VERSION };
   });
 }
 

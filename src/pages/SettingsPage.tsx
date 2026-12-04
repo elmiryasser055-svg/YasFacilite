@@ -356,7 +356,7 @@ export function SettingsPage() {
     { id: "defaults", label: t("settings.defaults"), icon: <SlidersHorizontal className="h-4 w-4" />, disabled: false, children: null as ReactNode },
     { id: "print", label: t("settings.print"), icon: <Printer className="h-4 w-4" />, disabled: false, children: null as ReactNode },
     { id: "backup", label: t("backup.title"), icon: <DatabaseBackup className="h-4 w-4" />, disabled: false, children: null as ReactNode },
-    { id: "license", label: t("settings.license"), icon: <KeyRound className="h-4 w-4" />, disabled: false, children: null as ReactNode },
+    // { id: "license", label: t("settings.license"), icon: <KeyRound className="h-4 w-4" />, disabled: false, children: null as ReactNode },
     { id: "about", label: t("settings.about"), icon: <Info className="h-4 w-4" />, disabled: false, children: null as ReactNode },
   ];
 
@@ -386,7 +386,7 @@ export function SettingsPage() {
       {activeTab === "defaults" && <DefaultsSettings />}
       {activeTab === "print" && <PrintSettings />}
       {activeTab === "backup" && <BackupSettings />}
-      {activeTab === "license" && <LicenseSettings />}
+      {/* {activeTab === "license" && <LicenseSettings />} */}
       {activeTab === "about" && <AboutSettings />}
     </div>
   );
