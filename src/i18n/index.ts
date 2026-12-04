@@ -16,7 +16,7 @@ import type { Language } from "../types";
 // كل لغة تشمل namespaces مدمجة (لا fetch). الأسماء:
 //   common, auth, layout, validation, customers, products,
 //   contracts, debits, payments, reports, settings, backup,
-//   license, system, print, errors.
+//   license, sync, system, print, errors.
 
 export const SUPPORTED_LANGUAGES: Language[] = ["ar", "fr"];
 export const DEFAULT_LANGUAGE: Language = "ar";
@@ -35,6 +35,7 @@ export const NAMESPACES = [
   "reports",
   "settings",
   "backup",
+  "sync",
   "license",
   "system",
   "print",

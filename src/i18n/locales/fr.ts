@@ -422,7 +422,7 @@ export const fr = {
 
   settings: {
     title: "Paramètres",
-    subtitle: "Langue, thème, magasin, catégories, compte, impression et sauvegardes",
+    subtitle: "Langue, thème, magasin, catégories, compte, impression, sauvegardes et synchronisation",
     general: "Général",
     language: "Langue",
     theme: "Thème",
@@ -541,6 +541,64 @@ export const fr = {
     fileName: "Fichier",
     fileSize: "Taille",
     fileDate: "Date",
+  },
+
+  // ============================================================
+  // sync — synchronisation des données entre les deux appareils via
+  // un fichier .yasx. Sert SyncSettings.tsx (onglet Paramètres). Les
+  // règles de fusion correspondent à syncCore.ts côté backend.
+  // ============================================================
+  sync: {
+    tab: "Synchronisation des données",
+    statusTitle: "État de la synchronisation",
+    device: "Cet appareil",
+    store: "Magasin",
+    appVersion: "Version de l'application",
+    lastExport: "Dernière exportation",
+    lastImport: "Dernière importation",
+    never: "Jamais",
+    conflicts: "Conflits",
+    keptLocal: "États locaux conservés",
+    table: {
+      customers: "Clients",
+      products: "Appareils",
+      contracts: "Contrats",
+      contract_items: "Lignes de contrat",
+      installments: "Échéances",
+      payments: "Paiements",
+      categories: "Catégories",
+    },
+    exportTitle: "Exporter un fichier de synchronisation",
+    exportHint:
+      "Exporter un instantané complet des données du magasin vers un fichier .yasx à transférer vers l'autre appareil (USB / WhatsApp / e-mail).",
+    password: "Mot de passe de protection (optionnel)",
+    passwordHint: "Recommandé — le fichier contient les comptes CCP des clients",
+    exportBtn: "Exporter vers un fichier .yasx",
+    importTitle: "Importer et fusionner un fichier de synchronisation",
+    importHint:
+      "Choisissez un fichier .yasx reçu de l'autre appareil : il est d'abord analysé et son résumé est affiché avant la fusion.",
+    importPassword: "Mot de passe du fichier (si protégé)",
+    wrongPassword: "Mot de passe incorrect — saisissez le mot de passe du fichier",
+    importBtn: "Analyser le fichier",
+    rulesTitle: "Règles de fusion",
+    rule1: "Le plus récent gagne : la ligne dont la date de mise à jour est la plus récente remplace l'ancienne.",
+    rule2: "Les lignes écho de cet appareil sont ignorées — elles ne sont pas importées.",
+    rule3: "L'état d'une échéance déjà réglée localement ne revient pas à « en attente ».",
+    rule4: "En cas de conflit d'unicité (CCP / référence / reçu), la ligne locale est conservée.",
+    rule5: "La fusion s'effectue dans une seule transaction : tout ou rien.",
+    exportedTitle: "Exportation terminée",
+    exportedHint: "Transférez le fichier vers l'autre appareil puis importez-le là-bas.",
+    totalRows: "Total des lignes",
+    confirmTitle: "Confirmer l'importation",
+    confirmQuestion: "Voulez-vous fusionner ce fichier dans les données de cet appareil ?",
+    size: "Taille",
+    fromDevice: "Depuis l'appareil",
+    exportedAt: "Date d'exportation",
+    storeMismatch: "Attention : le fichier provient d'un autre magasin — vérifiez avant de fusionner.",
+    importDone: "Importation terminée",
+    inserted: "Nouveaux",
+    updated: "Mis à jour",
+    skippedOlder: "Plus anciens (ignorés)",
   },
 
   license: {
