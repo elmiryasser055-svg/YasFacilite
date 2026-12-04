@@ -1,11 +1,9 @@
-
 import type {
   IpcResult,
   Paginated,
   LicenseStatus,
   RetourImportResult,
   InstallmentStatus,
-  SyncOperation,
 } from "./enums";
 import type {
   Store,
@@ -64,8 +62,6 @@ export const IPC_CHANNELS = {
 
   // dialogs — حوارات النظام (اختيار ملف)
   DIALOG_OPEN_RETOUR_FILE: "dialog:openRetourFile",
-  // حوار اختيار ملف المزامنة (.yasync) — نفس النمط
-  DIALOG_OPEN_SYNC_FILE: "dialog:openSyncFile",
 
   // payments
   PAYMENTS_CREATE: "payments:create",
@@ -90,12 +86,12 @@ export const IPC_CHANNELS = {
   BACKUP_LIST: "backups:list",
   BACKUP_RESTORE: "backup:restore",
 
-  // sync — مزامنة بين المحلين عبر ملف (المرحلة 1: نقل الملف،
-  // المرحلة 2 ستضيف نفس منطق الدمج فوق HTTP)
+  // sync — مزامنة البيانات بين جهازي المحل عبر ملف ‎.yasx
+  // (لقطة كاملة gzip + تشفير AES-256-GCM اختياري — المرحلة 1)
   SYNC_GET_STATUS: "sync:getStatus",
   SYNC_EXPORT_FILE: "sync:exportFile",
+  SYNC_INSPECT_FILE: "sync:inspectFile",
   SYNC_IMPORT_FILE: "sync:importFile",
-  SYNC_GET_HISTORY: "sync:getHistory",
 
   // licensing
   LICENSE_STATUS: "license:status",
@@ -291,39 +287,24 @@ export interface UnsplitInstallmentInput {
 export interface OpenRetourFileResult {
   filePath: string | null; // null إذا أُلغي الحوار
 }
-// حوار اختيار ملف المزامنة (.yasync) — نفس شكل نتيجة RETOUR
-export interface OpenSyncFileResult {
-  filePath: string | null; // null إذا أُلغي الحوار
-}
 
 // --- sync ---
-// المزامنة عبر ملف (المرحلة 1): تصدير ملف ‎.yasync من محل، إرساله
-// (WhatsApp/Gmail)، ثم استيراده في المحل الآخر فوق بنية change_log.
-//
-// وضعان للتصدير:
-// - "full": نسخة أساس كاملة (كل الجداول النشطة) — تُصدَّر مرة واحدة
-//   لمحل جديد فارغ. الاستيراد يرفض full إذا كانت قاعدة المستورد فيها
-//   بيانات (حماية من مسح عمل اليوم — لا full/restore فوق قاعدة موجودة).
-// - "incremental": التغييرات الجديدة فقط من change_log (ما لم يُعلَّم
-//   كمُصدَّر بعد) — الوضع اليومي بعد أول مزامنة.
-export type SyncExportMode = "full" | "incremental";
+// المزامنة عبر ملف (المرحلة 1): لقطة كاملة لجداول الأعمال تُصدَّر إلى
+// ملف ‎.yasx (JSON مغلّف: gzip + تشفير AES-256-GCM اختياري)، تُنقل
+// يدويًا (USB / WhatsApp / بريد) ثم تُفحص وتُدمج في الجهاز الآخر.
+// الأنواع هنا تطابق backend/modules/sync/sync.schema.ts و sync.service.ts.
 
+// sync:exportFile — كلمة مرور اختيارية لحماية الملف (يُنصح بها —
+// الملف يحمل حسابات CCP للزبائن). غائب/فارغ = ملف غير مشفَّر.
 export interface SyncExportInput {
-  mode: SyncExportMode;
-  // اختياري — تشفير الملف AES-256-GCM بكلمة مرور. الغائب/الفارغ =
-  // ملف غير مشفَّر. الملف يحمل حسابات CCP لذا يُنصح بالتشفير دائمًا؛
-  // الإلزام من عدمه قرار واجهة (حقل مطلوب/اختياري) دون تغيير العقد.
   password?: string;
 }
 
-export interface SyncImportInput {
-  filePath: string; // من dialog:openSyncFile
-  // كلمة مرور الملف إن كان مشفَّرًا — غائبة للملف المفتوح.
+// sync:inspectFile + sync:importFile — مسار الملف اختياري (بدونه
+// يُفتح حوار اختيار الملف) + كلمة مرور الملف إن كان محميًا.
+export interface SyncFileInput {
+  filePath?: string;
   password?: string;
-}
-
-export interface SyncGetHistoryInput {
-  limit?: number; // الافتراضي 20 — آخر عمليات التصدير/الاستيراد
 }
 
 // --- payments ---
@@ -528,7 +509,7 @@ export interface ProfitReport {
   totalProfit: number;
   items: Array<{
     productName: string;
-    sellingPrice: number;
+    sellingPrice: string;
     costPrice: number | null;
     profit: number;
     date: string;
@@ -723,97 +704,94 @@ export interface BackupFile {
 
 // ============================================================
 // sync — نتائج المزامنة عبر الملف (المرحلة 1)
+// الأنواع هنا تطابق interfaces في backend/modules/sync/sync.service.ts
+// و syncCore.ts حرفيًا — أي تعديل في الخدمة يُرافقه تعديل هنا.
 // ============================================================
 
-// نتيجة معالجة entry واحد عند الاستيراد:
-// - applied:       طُبِّق على القاعدة (insert أو update)
-// - skipped:       تجاهَل — entry من هذا الجهاز نفسه (صدى)، أو مكرر
-//                  (نفس uuid وupdatedAt)، أو أقدم من الحالة المحلية
-// - conflict-won:  تعارض مع تعديل محلي وكسر التعادل لصالح الملف
-//                  المستورد (LWW على updatedAt ثم deviceId ثم الحذف
-//                  الناعم يغلب، وحالات الدفع النهائية محمية)
-// - conflict-lost: تعارض وبقي الوضع المحلي
-export type SyncEntryOutcome =
-  | "applied"
-  | "skipped"
-  | "conflict-won"
-  | "conflict-lost";
-
-// تفصيل entry واحد للعرض في نافذة ملخص الاستيراد (مثل customers[]
-// في RetourImportResult). entityLabel جاهز للعرض مباشرة:
-// «زبون: أحمد بن علي» / «عقد FP260012» / «قسط FP260012-03»...
-export interface SyncImportEntryDetail {
-  uuid: string;
-  tableName: string;
-  operation: SyncOperation;
-  entityLabel: string;
-  outcome: SyncEntryOutcome;
-}
-
-// إحصاء لكل جدول — يخدم بطاقات الملخص
-export interface SyncTableStat {
-  tableName: string;
-  inserted: number;
-  updated: number;
-  skipped: number;
-}
-
-// sync:exportFile — يفتح حوار حفظ داخليًا (نفس نمط debits:exportBalayage
-// مع dialog.showSaveDialog واسم ملف مقترح)؛ إلغاء الحوار يرمي
-// BusinessRuleError «تم إلغاء التصدير.» فتظهر كرسالة عادية في toast.
-export interface SyncExportResult {
-  filePath: string;
-  exportId: string; // UUID للملف — يظهر في سجل الاستيراد عند الطرف الآخر
-  mode: SyncExportMode;
-  entryCount: number; // عدد التغييرات/السجلات المكتوبة في الملف
-  encrypted: boolean;
-  createdAt: string; // ISO
-}
-
-// sync:importFile — ملخص الدمج، يُعرض في Modal ملخص مثل استيراد RETOUR.
-// حمايات الدمج المطبقة في backend (اتفاق المرحلة 1):
-// LWW على updatedAt مع كسر التعادل بـ deviceId، الحذف الناعم يغلب،
-// حالات الدفع النهائية (deducted/manual_paid) لا تُخفَّض، RETOUR
-// idempotent عبر processedAt، وحجز نطاقات المراجع reference_allocations.
-export interface SyncImportResult {
-  exportId: string;
-  sourceDeviceName: string; // اسم جهاز المُصدِّر (من جدول devices)
-  mode: SyncExportMode;     // full = أساس / incremental = تزايدي
-  createdAt: string;        // وقت إنشاء الملف عند المصدر (ISO)
-  totalEntries: number;
-  applied: number;
-  skipped: number;
-  conflicts: number;        // conflict-won + conflict-lost
-  tables: SyncTableStat[];
-  // أول 200 حدث فقط — تفادي ضخامة الحمولة عبر IPC
-  details: SyncImportEntryDetail[];
-}
-
-// sync:getStatus — بطاقة حالة المزامنة: عدد التغييرات المنتظرة
-// للتصدير + تواريخ آخر عملية + اسم هذا الجهاز (من جدول devices
-// عبر machineIdHash).
+// sync:getStatus — حالة المزامنة على هذا الجهاز:
+// هوية الجهاز والمحل + عدّ صفوف كل جدول + آخر عمليات التصدير/الاستيراد.
 export interface SyncStatusResult {
-  deviceName: string;
-  pendingChanges: number; // change_log entries غير المُصدَّرة بعد
+  device: { uuid: string; name: string };
+  store: { name: string; ccp: string };
+  appVersion: string;
+  counts: {
+    categories: number;
+    products: number;
+    customers: number;
+    contracts: number;
+    contract_items: number;
+    installments: number;
+    payments: number;
+  };
   lastExportAt: string | null;
   lastImportAt: string | null;
-  lastImportSource: string | null; // اسم جهاز آخر استيراد
+  lastImportSummary: {
+    at: string;
+    fileName: string;
+    inserted: Record<string, number>;
+    updated: Record<string, number>;
+    keptLocalStatus: number;
+    errorCount: number;
+  } | null;
 }
 
-// sync:getHistory — سجل آخر عمليات المزامنة (تصدير واستيراد) للعرض
-// في DataTable. للتصدير: appliedCount = المكتوبة في الملف وdeviceName =
-// هذا الجهاز. للاستيراد: appliedCount = المُطبَّق فعليًا وdeviceName =
-// الجهاز المصدر.
-export interface SyncHistoryEntry {
-  id: number;
-  kind: "export" | "import";
-  mode: SyncExportMode;
+// sync:exportFile — يفتح حوار حفظ داخليًا (dialog.showSaveDialog مع
+// اسم ملف مقترح YasSync_..._.yasx). canceled=true عند إلغاء الحوار
+// (تُتجاهل في الواجهة دون toast).
+export interface SyncExportResult {
+  canceled: boolean;
+  filePath?: string;
+  fileName?: string;
+  totalRows?: number;
+  tableCounts?: Record<string, number>;
+  exportedAt?: string;
+}
+
+// sync:inspectFile — فحص ملف ورد وعرض ملخصه قبل التطبيق (بدون دمج).
+// passwordError=true = فشل فك التشفير بسبب كلمة مرور خاطئة — عندها
+// حقول الملخص فارغة («؟») وتعرض الواجهة خطأً في حقل كلمة المرور.
+export interface SyncInspectFile {
   filePath: string;
-  entryCount: number;
-  appliedCount: number;
-  skippedCount: number;
-  deviceName: string;
-  createdAt: string; // ISO
+  fileName: string;
+  sizeBytes: number;
+  encrypted: boolean;
+  storeName: string;
+  storeCcp: string;
+  exporterName: string;
+  exportedAt: string;
+  appVersion: string;
+  totalRows: number;
+  tableCounts: Record<string, number>;
+  storeMatches: boolean; // الملف من نفس المحل المسجّل محليًا؟
+  passwordError: boolean;
+}
+export interface SyncInspectResult {
+  canceled: boolean; // أُلغي حوار اختيار الملف
+  file?: SyncInspectFile;
+}
+
+// ملخص الدمج بعد sync:importFile — تطابق ImportSummary في syncCore.ts.
+// قواعد الدمج: LWW على updatedAt ثم version ثم uuid جهاز المنشأ،
+// صفوف صدى الجهاز المحلي تُتخطى، حالة القسط المحسومة لا ترجع pending،
+// وتعارض القيود الفريدة (CCP/مرجع/إيصال) يُبقي الصف المحلي.
+export interface SyncImportSummary {
+  totalRows: number;
+  inserted: Record<string, number>; // جديد لكل جدول
+  updated: Record<string, number>;  // محدَّث لكل جدول
+  skippedOlder: number;             // الوارد أقدم من المحلي — تجاهل
+  skippedSelf: number;              // صفوف صدى من هذا الجهاز نفسه
+  keptLocalStatus: number;          // حماية حالة القسط المحسوم
+  errors: { table: string; uuid: string; message: string }[];
+  errorCount: number;
+  storeRealigned: boolean;
+  peerDevicesRegistered: number;
+}
+
+// sync:importFile — canceled=true عند إلغاء حوار الاختيار.
+export interface SyncImportResult {
+  canceled: boolean;
+  fileName?: string;
+  summary?: SyncImportSummary;
 }
 
 // ============================================================
@@ -895,7 +873,6 @@ export interface IpcContract {
   };
 
   "dialog:openRetourFile": { input: void; output: OpenRetourFileResult };
-  "dialog:openSyncFile": { input: void; output: OpenSyncFileResult };
 
   "payments:create": { input: CreatePaymentInput; output: Payment };
   "payments:getByCustomer": { input: ByCustomerIdInput; output: Payment[] };
@@ -939,14 +916,11 @@ export interface IpcContract {
     output: RestoreBackupResult;
   };
 
-  // sync — مزامنة الملفات بين المحلين (المرحلة 1)
+  // sync — مزامنة البيانات عبر ملف ‎.yasx (المرحلة 1)
   "sync:getStatus": { input: void; output: SyncStatusResult };
   "sync:exportFile": { input: SyncExportInput; output: SyncExportResult };
-  "sync:importFile": { input: SyncImportInput; output: SyncImportResult };
-  "sync:getHistory": {
-    input: SyncGetHistoryInput | null;
-    output: SyncHistoryEntry[];
-  };
+  "sync:inspectFile": { input: SyncFileInput; output: SyncInspectResult };
+  "sync:importFile": { input: SyncFileInput; output: SyncImportResult };
 
   "license:status": { input: void; output: LicenseStatus };
   "license:activate": {
