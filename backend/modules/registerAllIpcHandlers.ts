@@ -13,6 +13,7 @@ import { registerSystemIpcHandlers } from "./system/system.ipc";
 import { registerPrintIpcHandlers } from "./print/print.ipc";
 import { registerCollectionReportsIpc } from "./reports/collection.ipc";
 import { registerCategoriesIpcHandlers } from "./categories/categories.ipc";
+import { registerSyncIpcHandlers } from "./sync/sync.ipc";
 
 export function registerAllIpcHandlers() {
   registerAuthIpcHandlers();
@@ -29,4 +30,6 @@ export function registerAllIpcHandlers() {
   registerPrintIpcHandlers();
   registerCollectionReportsIpc();
   registerCategoriesIpcHandlers();
+  registerSyncIpcHandlers();
+
 }

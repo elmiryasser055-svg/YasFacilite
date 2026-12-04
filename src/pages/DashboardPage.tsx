@@ -209,11 +209,11 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader
+      {/* <PageHeader
         title={`${greeting}، ${session?.storeName ?? ""}`}
         description={`${t("common.today")}: ${monthLabel} ${currentYear}`}
         icon={<TrendingUp className="h-5 w-5" />}
-      />
+      /> */}
 
       {/* بطاقات إحصائية رئيسية — ملخص الشهر الحالي */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

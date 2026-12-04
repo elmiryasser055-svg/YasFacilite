@@ -42,6 +42,8 @@ const ALLOWED_CHANNELS: string[] = [
   "debits:unsplitInstallment",
   // dialogs
   "dialog:openRetourFile",
+  // dialogs — حوار اختيار ملف المزامنة (.yasync)
+  "dialog:openSyncFile",
   // payments
   "payments:create",
   "payments:getByCustomer",
@@ -62,6 +64,12 @@ const ALLOWED_CHANNELS: string[] = [
   "backup:create",
   "backups:list",
   "backup:restore",
+  // sync — مزامنة الملفات بين المحلين (المرحلة 1): الحالة + التصدير
+  // + الاستيراد + سجل العمليات
+  "sync:getStatus",
+  "sync:exportFile",
+  "sync:importFile",
+  "sync:getHistory",
   // licensing
   "license:status",
   "license:activate",
