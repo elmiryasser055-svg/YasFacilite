@@ -509,7 +509,7 @@ export interface ProfitReport {
   totalProfit: number;
   items: Array<{
     productName: string;
-    sellingPrice: string;
+    sellingPrice: number;
     costPrice: number | null;
     profit: number;
     date: string;
