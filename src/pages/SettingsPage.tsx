@@ -51,6 +51,7 @@ import { useUiStore } from "../store/uiStore";
 // عنوان Dashboard مباشرة (يقرأ session.storeName من authStore).
 import { useAuthStore } from "../store/authStore";
 import { changeLanguage } from "../i18n";
+import { ipcClient } from "../lib/ipcClient";
 import { formatBytes, formatDateTime } from "../lib/format";
 import type {
   Language,
@@ -403,11 +404,21 @@ export function SettingsPage() {
 function GeneralSettings() {
   const { t } = useTranslation();
   const language = useUiStore((s) => s.language);
+  const setLanguage = useUiStore((s) => s.setLanguage);
   const { theme, change: changeTheme } = useTheme();
 
   async function handleLanguageChange(lang: Language) {
     if (lang === language) return;
     await changeLanguage(lang);
+    // 🔧 تحديث uiStore (والتخزين المحلي) — بدونه يبقى language قديمًا
+    //   فيمنع الشرط أعلاه تغيير اللغة مرة أخرى (العلة المُبلغ عنها:
+    //   التبديل يعمل مرة واحدة ثم يتعطل).
+    setLanguage(lang);
+    try {
+      await ipcClient.system.setLanguage({ language: lang });
+    } catch {
+      /* مزامنة الـ backend غير حرجة */
+    }
     toast.success(t("settings.saved"));
   }
 
