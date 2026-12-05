@@ -149,6 +149,13 @@ export const ar = {
     appNav: "قائمة التطبيق",
   },
 
+  // الشريط الجانبي — يستخدمه Sidebar.tsx (تأكيد الخروج + أزرار الطي)
+  sidebar: {
+    logoutConfirm: "هل تريد حقًا تسجيل الخروج من التطبيق؟",
+    collapseMenu: "طيّ القائمة",
+    expandMenu: "توسيع القائمة",
+  },
+
   validation: {
     required: "هذا الحقل مطلوب",
     invalid: "قيمة غير صالحة",
@@ -270,7 +277,7 @@ export const ar = {
     year: "السنة",
     allCategories: "كل الفئات",
     staleBackendWarning:
-      "نسخة خدمة الاقتطاع في الخلفية قديمة: فلتر الفئة وتوجيه CompteB لحساب الفئة لن يعملا. انسخ backend/modules/debits/debits.service.ts و debits.schema.ts من ملفات التسليم ثم أعد تشغيل التطبيق.",
+      "نسخة خدمة الاقتطاع في الخلفية قديمة: فلتر الفئة وتوجيه CompteB لحساب الفئة لن يعمل. انسخ backend/modules/debits/debits.service.ts و debits.schema.ts من ملفات التسليم ثم أعد تشغيل التطبيق.",
     split: "تقسيم",
     splitTitle: "تقسيم القسط",
     splitNote:
