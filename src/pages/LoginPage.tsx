@@ -1,4 +1,3 @@
-
 import { useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
@@ -35,6 +34,7 @@ export default function LoginPage() {
   const location = useLocation();
   const setSession = useAuthStore((s) => s.setSession);
   const language = useUiStore((s) => s.language);
+  const setLanguage = useUiStore((s) => s.setLanguage);
   const { theme, toggle: toggleTheme } = useTheme();
   const reduced = usePrefersReducedMotion();
   const controls = useAnimationControls();
@@ -75,8 +75,12 @@ export default function LoginPage() {
     }
   };
 
-  const toggleLang = () => {
-    void changeLanguage(language === "ar" ? "fr" : "ar");
+  const toggleLang = async () => {
+    const next = language === "ar" ? "fr" : "ar";
+    await changeLanguage(next);
+    // 🔧 تحديث uiStore حتى يُحفظ الاختيار (localStorage) ويستقيم
+    // اتجاه الواجهة dir — بدونه يبقى language قديمًا بعد التبديل.
+    setLanguage(next);
   };
 
   return (

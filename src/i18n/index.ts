@@ -52,7 +52,11 @@ void i18n.use(initReactI18next).init({
     ar: { ...flatten(ar) },
     fr: { ...flatten(fr) },
   },
-  lng: DEFAULT_LANGUAGE,
+  // اللغة الابتدائية من التخزين المحلي (yasfacilite.lang) — كانت ثابتة
+  // "ar" فكان اختيار اللغة لا يُستعاد بعد إعادة تشغيل التطبيق.
+  // getInitialLanguage معرّفة لاحقًا في هذا الملف (function declaration
+  // → hoisted فيتاح استدعاؤها هنا).
+  lng: getInitialLanguage(),
   fallbackLng: FALLBACK_LANGUAGE,
   defaultNS: "common",
   ns: [...NAMESPACES],
