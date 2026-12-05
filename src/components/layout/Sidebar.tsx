@@ -39,6 +39,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { changeLanguage } from "../../i18n";
 import { ipcClient } from "../../lib/ipcClient";
 import { invalidateAllIpcQueries } from "../../hooks/useIpcQuery";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { cn } from "../../lib/cn";
 import type { Language } from "../../types";
 import {
@@ -59,12 +60,15 @@ export function Sidebar() {
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const setSidebarOpen = useUiStore((s) => s.setSidebarOpen);
   const language = useUiStore((s) => s.language);
+  const setLanguage = useUiStore((s) => s.setLanguage);
   const session = useAuthStore((s) => s.session);
   const clearAuth = useAuthStore((s) => s.clear);
   const { theme, toggle: toggleTheme } = useTheme();
 
-  // الطي يؤثر على الديسكتوب فقط (على الجوال الـ drawer دائماً كامل)
+  // الطي يؤثر على الديسكتوب فقط (على الجوال الـ drawer دائمًا كامل)
   const [collapsed, setCollapsed] = useState(false);
+  // حوار تأكيد تسجيل الخروج (بدل window.confirm غير الموثوق في Electron)
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const reduced = usePrefersReducedMotion();
 
   const isOwner = session?.role === "owner";
@@ -84,6 +88,10 @@ export function Sidebar() {
   const handleLanguageChange = async (lang: Language) => {
     if (lang === language) return;
     await changeLanguage(lang);
+    // 🔧 تحديث uiStore (والتخزين المحلي) — بدونه يبقى language قديمًا
+    //   فيمنع الشرط أعلاه تغيير اللغة مرة أخرى (العلة المُبلغ عنها:
+    //   التبديل يعمل مرة واحدة ثم يتعطل).
+    setLanguage(lang);
     try {
       await ipcClient.system.setLanguage({ language: lang });
     } catch {
@@ -92,20 +100,18 @@ export function Sidebar() {
   };
 
   // ─── تسجيل الخروج ───
-  // ⚠️ ملاحظة: يستعمل window.confirm بدل ConfirmDialog المخصص.
-  //   يُفضّل استبداله بـ confirmStore (كما في YasStore) في الدفعة التالية
-  //   بعد توحيد pattern عبر components/ui/ConfirmDialog.
+  // يُنفَّذ فقط بعد تأكيد المستخدم عبر ConfirmDialog — window.confirm
+  // غير موثوق داخل Electron (قد لا يظهر أو يعيد false فورًا فلا يعمل
+  // الزر إطلاقًا — العلة المُبلغ عنها).
   const handleLogout = async () => {
-    if (!window.confirm(t("sidebar.logoutConfirm"))) return;
     try {
       await ipcClient.auth.logout();
     } catch {
       // نواصل حتى لو فشل الـ logout IPC (قد تكون الجلسة منتهية).
-      // ⚠️ ملاحظة: لو ipcClient يُرجع { ok, error } بدل رمي، هذا catch dead code.
-      //   لكن clearAuth() بعده يضمن الخروج بغضّ النظر.
     }
     clearAuth();
     invalidateAllIpcQueries();
+    setLogoutOpen(false);
     navigate("/login", { replace: true });
   };
 
@@ -404,7 +410,7 @@ export function Sidebar() {
 
           <motion.button
             type="button"
-            onClick={handleLogout}
+            onClick={() => setLogoutOpen(true)}
             whileTap={{ scale: 0.96 }}
             whileHover={{ backgroundColor: "var(--color-danger-100)" }}
             title={collapsed ? t("auth.logout") : undefined}
@@ -418,6 +424,20 @@ export function Sidebar() {
           </motion.button>
         </div>
       </motion.aside>
+
+      {/* تأكيد تسجيل الخروج — داخل الـ fragment وخارج motion.aside:
+          Modal بلا portal، وعنصر fixed داخل عنصر عليه transform
+          يظل محصورًا داخله بدل تغطية الشاشة كلها. */}
+      <ConfirmDialog
+        open={logoutOpen}
+        title={t("auth.logout")}
+        description={t("sidebar.logoutConfirm")}
+        confirmLabel={t("auth.logout")}
+        cancelLabel={t("common.cancel")}
+        variant="danger"
+        onConfirm={handleLogout}
+        onCancel={() => setLogoutOpen(false)}
+      />
     </>
   );
 }
