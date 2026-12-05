@@ -10,6 +10,9 @@
 // 🔧 تحميل الصفحات كسولًا (React.lazy) — يعادل loading.tsx في Next.js:
 // كل صفحة chunk مستقل يُحمّل عند أول تنقّل إليها، وأثناء التحميل تُعرض
 // شاشة PageLoader عصرية. الفائدة: حزمة أولى أصغر وبداية أسرع.
+// ⚡ مع تسخين مسبق (usePreloadPages أدناه) تُحمّل كل chunks الصفحات
+// أثناء فراغ المحرك بعد الإقلاع — فالتنقل يصبح فوريًا ولا تظهر شاشة
+// التحميل عمليًا، مع الاحتفاظ بفائدة التقسيم.
 
 import { Suspense, lazy, useEffect } from "react";
 import {
@@ -84,6 +87,43 @@ function useBootstrapUi() {
 }
 
 // ============================================================
+// ⚡ تسخين مسبق لـ chunks الصفحات أثناء فراغ المحرك
+// ============================================================
+// أول تنقل لكل صفحة كان ينتظر تحميل chunk الخاص بها (شاشة تحميل).
+// في تطبيق Electron كل الملفات محلية — نحمّل كل الصفحات مسبقًا أول
+// ما يفرغ المحرك بعد الإقلاع، فيصبح التنقل فوريًا تمامًا.
+// ملاحظة: نفس مسارات import الموجودة في lazy أعلاه → نفس الـ chunks
+// فيتشاركان الذاكرة ولا تكرار.
+function usePreloadPages() {
+  useEffect(() => {
+    const warm = () => {
+      void import("./pages/DashboardPage");
+      void import("./pages/CustomersPage");
+      void import("./pages/ProductsPage");
+      void import("./pages/ContractsPage");
+      void import("./pages/DebitsPage");
+      void import("./pages/PrintPage");
+      void import("./pages/PaymentsPage");
+      void import("./pages/ReportsPage");
+      void import("./pages/BackupPage");
+      void import("./pages/LicensePage");
+      void import("./pages/SettingsPage");
+    };
+    const requestIdle = (
+      window as unknown as {
+        requestIdleCallback?: (cb: () => void) => number;
+      }
+    ).requestIdleCallback;
+    if (requestIdle) {
+      requestIdle(() => warm());
+    } else {
+      const timer = window.setTimeout(warm, 1200);
+      return () => window.clearTimeout(timer);
+    }
+  }, []);
+}
+
+// ============================================================
 // الـ Router الداخلي
 // ============================================================
 // نقسم المسارات إلى:
@@ -132,6 +172,7 @@ function AppRoutes() {
 // ============================================================
 export default function App() {
   useBootstrapUi();
+  usePreloadPages();
 
   return (
     // fallback الإقلاع — يظهر فقط عند تحميل chunk أول صفحة (login أو

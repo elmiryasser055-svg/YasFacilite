@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import type { Variants } from "framer-motion";
 
@@ -60,16 +59,42 @@ export function useIsDesktop(): boolean {
 // ============================================================
 // Hooks — prefers-reduced-motion (accessibility)
 // ============================================================
+// ⚡ أداء: مستخدم matchMedia مشترك واحد لكل التطبيق بدل مستمع لكل
+// نسخة من الهوك. الشاشات كثيفة المكونات (اقتطاعات: 50 صفًا × 3 أزرار)
+// كانت تنشئ ~200 كائن matchMedia ومستمع عند التركيب — بطء ظهور.
+type ReducedMotionListener = (reduced: boolean) => void;
+
+const reducedListeners = new Set<ReducedMotionListener>();
+let reducedMq: MediaQueryList | null = null;
+let reducedState = false;
+
+function ensureReducedMediaQuery(): void {
+  if (typeof window === "undefined" || reducedMq) return;
+  reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  reducedState = reducedMq.matches;
+  reducedMq.addEventListener("change", (e) => {
+    reducedState = e.matches;
+    for (const listener of reducedListeners) listener(reducedState);
+  });
+}
 
 export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
+  const [reduced, setReduced] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    ensureReducedMediaQuery();
+    return reducedState;
+  });
+
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const handler = () => setReduced(mq.matches);
-    handler();
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
+    ensureReducedMediaQuery();
+    setReduced(reducedState);
+    const listener: ReducedMotionListener = (value) => setReduced(value);
+    reducedListeners.add(listener);
+    return () => {
+      reducedListeners.delete(listener);
+    };
   }, []);
+
   return reduced;
 }
 
@@ -128,6 +153,9 @@ export function slideInFromEdge(rtl: boolean): Variants {
 // ============================================================
 // Stagger — parent يحرّك الأطفال بتأخير متدرج
 // ============================================================
+// ⚠️ ملاحظة أداء: staggerChildren يتراكم مع عدد العناصر (0.05 × n).
+// مناسب للقوائم الصغيرة (القائمة الجانبية) — أما الجداول الكبيرة
+// فتُعرض بلا stagger (انظر SMALL_TABLE_MAX في DataTable).
 export const staggerContainer: Variants = {
   hidden: { opacity: 0 },
   show: {
@@ -182,12 +210,15 @@ export const toastVariants: Variants = {
 };
 
 // ============================================================
-// Page transition — يُستعمل مع AnimatePresence في AppLayout
+// Page transition — يُستعمل في AppLayout
 // ============================================================
+// ⚡ fade سريع جدًا (180ms) وإزاحة صغيرة — الإحساس بالحركة يبقى
+// لكن الظهور يبدو فوريًا. الخروج أقصر لأن الصفحة القديمة تُزال
+// فورًا (بلا AnimatePresence mode="wait").
 export const pageVariants: Variants = {
-  hidden: { opacity: 0, y: 8 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE_OUT } },
-  exit: { opacity: 0, y: -8, transition: { duration: 0.15, ease: EASE_IN_OUT } },
+  hidden: { opacity: 0, y: 4 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.18, ease: EASE_OUT } },
+  exit: { opacity: 0, y: -4, transition: { duration: 0.1, ease: EASE_IN_OUT } },
 };
 
 // ============================================================

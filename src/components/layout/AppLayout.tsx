@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { PageTransitionBar } from "./PageTransitionBar";
@@ -25,23 +25,29 @@ export function AppLayout() {
         <Header />
         <main className="flex-1 overflow-x-hidden p-4 md:p-6">
           <div className="mx-auto max-w-7xl">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={location.pathname}
-                variants={variants}
-                initial="hidden"
-                animate="show"
-                exit="exit"
-              >
-                {/* تحميل الصفحات كسولًا — يعادل loading.tsx في Next.js:
-                    عند التنقل تُحمّل chunk الصفحة الجديدة وتُعرض شاشة
-                    تحميل عصرية داخل منطقة المحتوى فقط، بينما تبقى
-                    القائمة الجانبية والترويسة ثابتتين بلا وميض. */}
-                <Suspense fallback={<PageLoader />}>
-                  <Outlet />
-                </Suspense>
-              </motion.div>
-            </AnimatePresence>
+            {/* ⚡ بلا AnimatePresence mode="wait": كان الانتقال ينتظر انتهاء
+                أنيميشن خروج الصفحة القديمة (150ms) قبل تركيب الصفحة الجديدة
+                — وقبل بدء تحميل chunk وبدء جلب بياناتها. هذا تأخير متسلسل
+                كان يُشعرك ببطء ظهور الصفحات (الأوضح: شاشة الاقتطاعات).
+                الآن: الصفحة القديمة تُزال فورًا والجديدة تُركَّب فورًا مع
+                fade-in سريع (180ms) فقط — والحركة تبقى احترافية. */}
+            <motion.div
+              key={location.pathname}
+              variants={variants}
+              initial="hidden"
+              animate="show"
+            >
+              {/* تحميل الصفحات كسولًا — يعادل loading.tsx في Next.js:
+                  عند التنقل تُحمّل chunk الصفحة الجديدة وتُعرض شاشة
+                  تحميل عصرية داخل منطقة المحتوى فقط، بينما تبقى
+                  القائمة الجانبية والترويسة ثابتتين بلا وميض.
+                  عمليًا لن تظهر شاشة التحميل غالبًا لأن chunks الصفحات
+                  تُسخَّن مسبقًا أثناء فراغ المحرك (انظر usePreloadPages
+                  في App.tsx). */}
+              <Suspense fallback={<PageLoader />}>
+                <Outlet />
+              </Suspense>
+            </motion.div>
           </div>
         </main>
       </div>

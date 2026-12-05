@@ -3,12 +3,12 @@
 // ميزات: columns موقّعة، pagination مدمج، empty/loading states، sorting اختياري.
 // RTL-safe — يلتزم بـ inline-start/end عبر logical classes.
 //
-// تحسينات Framer Motion:
-//   - motion.tbody مع staggerContainer (تأخير 30ms بين الصفوف).
-//   - motion.tr مع fadeIn (opacity فقط — تجنّب transform على صفوف الجدول).
-//   - key على tbody يتغيّر مع رقم الصفحة → إعادة تشغيل الـ stagger عند
-//     التنقل بين الصفحات.
-//   - احترام prefers-reduced-motion.
+// ⚡ أداء الظهور (الشكاوى السابقة عن بطء شاشة الاقتطاعات):
+//   - الجداول الصغيرة (≤ SMALL_TABLE_MAX) تحتفظ بحركة stagger جميلة.
+//   - الجداول الكبيرة (مثل الاقتطاعات 50 صفًا) تُعرض بلا أي حركة:
+//     stagger 0.03s × 50 صفًا كان يؤخر ظهور آخر صف ~1.5 ثانية،
+//     ونسخ motion لكل صف كانت تكلفة إضافية على المحرك.
+//   - احترام prefers-reduced-motion في الجداول الصغيرة.
 
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowUpDown, ChevronUp, ChevronDown } from "lucide-react";
@@ -58,6 +58,12 @@ export interface DataTableProps<T> {
   emptyIcon?: ReactNode;
   className?: string;
 }
+
+// ============================================================
+// حدّ الجدول الصغير — حتى هذا العدد نُبقي حركة الظهور المتدرجة،
+// وفوقه الظهور فوري بلا حركة (الأداء قبل الزينة في الجداول الكبيرة).
+// ============================================================
+const SMALL_TABLE_MAX = 12;
 
 // ============================================================
 // Variants خاصة بالجدول (opacity فقط — لا transform على tr)
@@ -114,6 +120,10 @@ export function DataTable<T>({
     return arr;
   }, [rows, columns, sortKey, sortDir]);
 
+  // الجداول الكبيرة (اقتطاعات: 50 صفًا) بلا حركة — الظهور فوري.
+  // أيضًا أثناء التحميل (skeleton) بلا حركة حتى يظهر فورًا.
+  const animateRows = !isLoading && sortedRows.length <= SMALL_TABLE_MAX;
+
   const handleSort = (col: Column<T>) => {
     if (!col.sortValue) return;
     if (sortKey === col.key) {
@@ -139,6 +149,51 @@ export function DataTable<T>({
         },
       ]
     : columns;
+
+  // محتوى tbody — مشترك بين المسار المتحرك والمسار الفوري
+  function bodyRows(): ReactNode {
+    if (isLoading) return <SkeletonRow cols={allCols.length} />;
+    if (sortedRows.length === 0) {
+      return (
+        <tr>
+          <td colSpan={allCols.length} className="p-0">
+            <EmptyState
+              title={emptyTitle ?? t("common.noResults")}
+              description={emptyDescription}
+              icon={emptyIcon}
+            />
+          </td>
+        </tr>
+      );
+    }
+    return sortedRows.map((row) => {
+      const cells = allCols.map((col) => (
+        <td
+          key={col.key}
+          className={cn(
+            alignClass(col.align),
+            col.sticky === "end" && "sticky inline-end-0 bg-[var(--bg-card-solid)]",
+            col.sticky === "start" && "sticky inline-start-0"
+          )}
+        >
+          {col.render(row)}
+        </td>
+      ));
+      const rowProps = {
+        key: rowKey(row),
+        onClick: onRowClick ? () => onRowClick(row) : undefined,
+        className: cn(onRowClick && "cursor-pointer"),
+      };
+      // صفوف الجداول الصغيرة فقط تُحَرَّك؛ الكبيرة tr عادي
+      return animateRows ? (
+        <motion.tr {...rowProps} variants={rowV}>
+          {cells}
+        </motion.tr>
+      ) : (
+        <tr {...rowProps}>{cells}</tr>
+      );
+    });
+  }
 
   return (
     <div className={cn("yc-card !p-0", className)}>
@@ -178,50 +233,19 @@ export function DataTable<T>({
               ))}
             </tr>
           </thead>
-          <motion.tbody
-            // key يتغيّر مع رقم الصفحة → إعادة تشغيل stagger عند التنقل
-            key={pagination ? `page-${pagination.page}` : "all"}
-            variants={containerV}
-            initial="hidden"
-            animate="show"
-          >
-            {isLoading && (
-              <SkeletonRow cols={allCols.length} />
-            )}
-            {!isLoading && sortedRows.length === 0 && (
-              <tr>
-                <td colSpan={allCols.length} className="p-0">
-                  <EmptyState
-                    title={emptyTitle ?? t("common.noResults")}
-                    description={emptyDescription}
-                    icon={emptyIcon}
-                  />
-                </td>
-              </tr>
-            )}
-            {!isLoading &&
-              sortedRows.map((row) => (
-                <motion.tr
-                  key={rowKey(row)}
-                  variants={rowV}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={cn(onRowClick && "cursor-pointer")}
-                >
-                  {allCols.map((col) => (
-                    <td
-                      key={col.key}
-                      className={cn(
-                        alignClass(col.align),
-                        col.sticky === "end" && "sticky inline-end-0 bg-[var(--bg-card-solid)]",
-                        col.sticky === "start" && "sticky inline-start-0"
-                      )}
-                    >
-                      {col.render(row)}
-                    </td>
-                  ))}
-                </motion.tr>
-              ))}
-          </motion.tbody>
+          {animateRows ? (
+            <motion.tbody
+              // key يتغيّر مع رقم الصفحة → إعادة تشغيل stagger عند التنقل
+              key={pagination ? `page-${pagination.page}` : "all"}
+              variants={containerV}
+              initial="hidden"
+              animate="show"
+            >
+              {bodyRows()}
+            </motion.tbody>
+          ) : (
+            <tbody>{bodyRows()}</tbody>
+          )}
         </table>
       </div>
 
