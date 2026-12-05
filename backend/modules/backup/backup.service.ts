@@ -1,4 +1,3 @@
-
 import { getEnv } from "../../lib/env";
 import {
   backupDatabase,
@@ -63,6 +62,24 @@ export async function createBackup(session: Session) {
     throw new Error("فشل إنشاء النسخة الاحتياطية.");
   }
   logger.info(`[backup] نسخة يدوية: ${filePath}`);
+  return { filePath };
+}
+
+// ============================================================
+// نسخة تلقائية مجدولة — بلا جلسة مستخدم (يستدعيها المُجدوِل)
+// نفس منطق النسخة اليدوية لكن الاسم app-auto-* والمستدعي خلفي.
+// ============================================================
+export async function createAutoBackup(): Promise<{ filePath: string } | null> {
+  const dbPath = getDbPath();
+  // دفع معاملات WAL إلى الملف الرئيسي حتى لا تفقد النسخة أحدث البيانات
+  walCheckpoint("TRUNCATE");
+
+  const filePath = backupDatabase(dbPath, "auto");
+  if (!filePath) {
+    logger.error(`[backup] فشل النسخ التلقائي — DB_PATH="${dbPath}"`);
+    return null;
+  }
+  logger.info(`[backup] نسخة مجدولة تلقائيًا: ${filePath}`);
   return { filePath };
 }
 

@@ -49,6 +49,14 @@ async function initBackend() {
     "../../backend/modules/registerAllIpcHandlers.js"
   );
   registerAllIpcHandlers();
+
+  // مُجدوِل النسخ الاحتياطي التلقائي — يقرأ backup.schedule
+  // (off / daily / weekly) وينشئ نسخة app-auto-* عند استحقاقها
+  // حتى دون تسجيل دخول مستخدم.
+  const { startBackupScheduler } = await import(
+    "../../backend/modules/backup/backup.scheduler.js"
+  );
+  startBackupScheduler();
 }
 
 // ============================================================
