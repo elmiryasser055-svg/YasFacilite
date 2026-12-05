@@ -1,8 +1,10 @@
-
+import { Suspense } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
+import { PageTransitionBar } from "./PageTransitionBar";
+import { PageLoader } from "../ui/PageLoader";
 import {
   pageVariants,
   usePrefersReducedMotion,
@@ -16,6 +18,8 @@ export function AppLayout() {
 
   return (
     <div className="flex min-h-screen w-full">
+      {/* شريط تقدم علوي رفيع عند كل تنقل — إحساس فوري بالاستجابة */}
+      <PageTransitionBar />
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Header />
@@ -29,7 +33,13 @@ export function AppLayout() {
                 animate="show"
                 exit="exit"
               >
-                <Outlet />
+                {/* تحميل الصفحات كسولًا — يعادل loading.tsx في Next.js:
+                    عند التنقل تُحمّل chunk الصفحة الجديدة وتُعرض شاشة
+                    تحميل عصرية داخل منطقة المحتوى فقط، بينما تبقى
+                    القائمة الجانبية والترويسة ثابتتين بلا وميض. */}
+                <Suspense fallback={<PageLoader />}>
+                  <Outlet />
+                </Suspense>
               </motion.div>
             </AnimatePresence>
           </div>

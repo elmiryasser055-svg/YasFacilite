@@ -55,4 +55,7 @@ export type { DatePickerProps } from "./DatePicker";
 export { StatCard } from "./StatCard";
 export type { StatCardProps } from "./StatCard";
 
+// شاشة التحميل العصرية عند التنقل بين الصفحات (fallback لـ Suspense)
+export { PageLoader } from "./PageLoader";
+
 export { ToastContainer } from "./Toast";
