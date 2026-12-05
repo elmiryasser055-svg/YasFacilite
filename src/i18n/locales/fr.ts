@@ -149,6 +149,14 @@ export const fr = {
     appNav: "Menu de l'application",
   },
 
+  // Barre latérale — utilisé par Sidebar.tsx (confirmation de déconnexion
+  // + boutons de repli). Mêmes clés que le bundle ar.
+  sidebar: {
+    logoutConfirm: "Voulez-vous vraiment vous déconnecter de l'application ?",
+    collapseMenu: "Réduire le menu",
+    expandMenu: "Développer le menu",
+  },
+
   validation: {
     required: "Ce champ est requis",
     invalid: "Valeur invalide",
@@ -185,7 +193,7 @@ export const fr = {
     licenseTampered: "Système altéré",
     licenseServerUnreachable: "Serveur d'activation inaccessible",
     retryAction: "Réessayer",
-    reportError: "Signaler une erreur",
+    reportError: "Signaler l'erreur",
     copyError: "Copier l'erreur",
   },
 
