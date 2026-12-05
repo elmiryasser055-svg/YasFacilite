@@ -9,8 +9,7 @@
 //
 // 🔧 تحميل الصفحات كسولًا (React.lazy) — يعادل loading.tsx في Next.js:
 // كل صفحة chunk مستقل يُحمّل عند أول تنقّل إليها، وأثناء التحميل تُعرض
-// شاشة PageLoader عصرية. الفائدة: حزمة أولى أصغر وبداية أسرع،
-// والشاشة التحميل تظهر داخل التطبيق (انظر AppLayout) لا ملء الشاشة.
+// شاشة PageLoader عصرية. الفائدة: حزمة أولى أصغر وبداية أسرع.
 
 import { Suspense, lazy, useEffect } from "react";
 import {
@@ -28,7 +27,7 @@ import { SetupGate } from "./components/gates/SetupGate";
 import { LicenseGate } from "./components/gates/LicenseGate";
 import { AuthGate } from "./components/gates/AuthGate";
 import { AppLayout } from "./components/layout/AppLayout";
-import { PageLoader } from "./components/ui";
+import { PageLoader, ToastContainer } from "./components/ui";
 
 // ============================================================
 // الصفحات — تُحمّل كسولًا (كل صفحة chunk مستقل)
