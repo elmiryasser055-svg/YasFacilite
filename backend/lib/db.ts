@@ -1,4 +1,3 @@
-
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -63,6 +62,63 @@ function pruneOldBackups(dbPath: string, keep: number = MAX_BACKUPS) {
   }
 }
 
+// ============================================================
+// فهارس الأداء — تُنشأ بشكل idempotent بعد الـ migrations
+// ============================================================
+// شاشة الاقتطاعات (debits:getMonthly) تُفلتر بـ store_id + due_month +
+// due_year (استعلام الصفوف + استعلام COUNT) وترتّب بالاسم/المرجع،
+// وتصدير ETAT BALAYAGE يفعل الشيء نفسه. الفهارس الموجودة في schema.ts
+// لا تغطي هذا المفتاح:
+//   - installments_store_jour_month_idx يبدأ بـ jour_prel فيتعطل عندما
+//     لا يوجد فلتر يوم (الشاشة تعرض كل أيام الشهر).
+//   - installments_store_status_idx يغطي store+status فقط.
+// النتيجة قبل الفهرس: مسح كامل لجدول installments مرتين عند كل دخول
+// للشاشة + فرز — يتباطأ بشكل ملحوظ مع نمو العقود (12+ قسط لكل بند
+// سنويًا)، ولا سيما أن better-sqlite3 متزامن فيحجب المعالجة حتى
+// ينتهي الاستعلام (بطء ظاهر عند فتح شاشة الاقتطاعات).
+// CREATE INDEX IF NOT EXISTS: آمن على القواعد القديمة والجديدة، يعمل
+// حتى لو تعذّر تطبيق migrations، ولا يكرر الفهرس إن وُجد مسبقًا.
+const PERFORMANCE_INDEXES: ReadonlyArray<{ name: string; sql: string }> = [
+  {
+    name: "installments_store_month_year_idx",
+    // فلتر شاشة الاقتطاعات (الصفوف + العدّ) — يشمل فلتر الحالة
+    sql: `CREATE INDEX IF NOT EXISTS installments_store_month_year_idx
+            ON installments (store_id, due_month, due_year, status)`,
+  },
+  {
+    name: "installments_store_month_name_idx",
+    // ترتيب القائمة وملف BALAYAGE (الاسم ثم المرجع) دون فرز إضافي
+    sql: `CREATE INDEX IF NOT EXISTS installments_store_month_name_idx
+            ON installments (store_id, due_month, due_year,
+                             customer_name_snapshot, reference)`,
+  },
+];
+
+function ensurePerformanceIndexes(conn: Database.Database): void {
+  try {
+    const names = PERFORMANCE_INDEXES.map((i) => i.name);
+    const placeholders = names.map(() => "?").join(", ");
+    const before = (
+      conn
+        .prepare(
+          `SELECT COUNT(*) AS c FROM sqlite_master
+             WHERE type = 'index' AND name IN (${placeholders})`
+        )
+        .get(...names) as { c: number }
+    ).c;
+    if (before >= names.length) return; // موجودة مسبقًا — لا شيء
+    for (const idx of PERFORMANCE_INDEXES) {
+      conn.exec(idx.sql);
+    }
+    logger.info(
+      `[db] أُنشئت ${names.length - before} فهرس أداء على installments — تسريع شاشة الاقتطاعات وتصدير BALAYAGE`
+    );
+  } catch (err) {
+    // الفهارس تحسين لا شرط تشغيل — لا نُوقف الإقلاع عند الفشل
+    logger.warn("[db] تعذّر إنشاء فهارس الأداء — نكمل بدونها", err);
+  }
+}
+
 export function initDatabase(migrationsFolder?: string) {
   if (db) return db;
   // 🔧 تذكّر مجلد الإقلاع — أي استدعاء لاحق بدون وسيط (مثل reopenDatabase)
@@ -96,6 +152,17 @@ export function initDatabase(migrationsFolder?: string) {
     );
     throw err;
   }
+
+  // 🔧 فهارس الأداء (idempotent) — شاشة الاقتطاعات وغيرها
+  ensurePerformanceIndexes(sqlite);
+  // PRAGMA optimize: يجمع إحصائيات ANALYZE فقط حيث تفيد، بتكلفة زهيدة —
+  // يساعد مُخطِّط SQLite على اختيار الفهارس الجديدة فعلًا.
+  try {
+    sqlite.pragma("optimize");
+  } catch {
+    /* غير حرج */
+  }
+
   return db;
 }
 
