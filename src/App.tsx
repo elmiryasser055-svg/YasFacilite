@@ -16,7 +16,7 @@
 
 import { Suspense, lazy, useEffect } from "react";
 import {
-  BrowserRouter,
+  HashRouter,
   Routes,
   Route,
   Navigate,
@@ -184,10 +184,21 @@ export default function App() {
         </div>
       }
     >
-      <BrowserRouter>
+      {/* 🔧 HashRouter بدل BrowserRouter — إصلاح الشاشة البيضاء بعد
+          التثبيت مع الخطأ "Not allowed to load local resource:
+          file:///C:/dashboard":
+          في الحزمة المثبتة تُحمّل الصفحة عبر file://، وBrowserRouter
+          يحاول history.pushState إلى /dashboard — Chromium يرفض ذلك
+          على file:// (origin شفاف) فيسقط react-router إلى تنقّل حقيقي،
+          والمسار المطلق /dashboard يُحلّ إلى file:///C:/dashboard
+          (جذر القرص) → تُمنع العملية وتموت الصفحة قبل عرض أي شيء.
+          مع HashRouter تعيش المسارات داخل الـ hash
+          (index.html#/dashboard) فلا يُلمس مسار الملف إطلاقًا،
+          وبنفس السلوك في dev عبر http://localhost:5173/#/dashboard. */}
+      <HashRouter>
         <AppRoutes />
         <ToastContainer />
-      </BrowserRouter>
+      </HashRouter>
     </Suspense>
   );
 }

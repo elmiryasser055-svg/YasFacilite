@@ -35,10 +35,18 @@ async function initBackend() {
   configureOperatingMode(app.getPath("userData"));
 
   const { initDatabase } = await import("../../backend/lib/db.js");
-  // المسار من dist-electron/frontend/electron/ إلى drizzle/migrations على جذر repo:
-  //   electron → frontend → dist-electron → root → drizzle/migrations
-  // (3 صعودات + drizzle/migrations)
-  initDatabase(path.join(__dirname_electron, "..", "..", "..", "drizzle", "migrations"));
+  // 🔧 مجلد migrations حسب وضع التشغيل:
+  //   - dev: يُولَّد على جذر المشروع عبر db:generate → 3 صعودات من
+  //     dist-electron/frontend/electron تصل إلى الجذر.
+  //   - الحزمة المثبتة: extraResources ينسخه إلى <resources>/drizzle/migrations
+  //     خارج app.asar. الصعود النسبي (3 مرات) من main.js داخل asar يبقى
+  //     داخل asar ولا يصل إلى resources → migrate() يفشل في المثبت
+  //     فلا تعمل قاعدة البيانات إطلاقًا. process.resourcesPath هو
+  //     المسار الصحيح دائمًا في وضع الحزمة.
+  const migrationsDir = app.isPackaged
+    ? path.join(process.resourcesPath, "drizzle", "migrations")
+    : path.join(__dirname_electron, "..", "..", "..", "drizzle", "migrations");
+  initDatabase(migrationsDir);
 
   const { installIpcRegistry } = await import(
     "../../backend/lib/ipcRegistry.js"
@@ -90,6 +98,23 @@ function createWindow() {
     // dist/ على جذر repo: من dist-electron/frontend/electron/ → 3 صعودات → dist
     mainWindow.loadFile(path.join(__dirname_electron, "..", "..", "..", "dist", "index.html"));
   }
+
+  // 🛡️ درع التنقل — أي تنقل حقيقي بعيدًا عن صفحة التطبيق يُلغى ويُسجَّل
+  // في الـ console بدل شاشة بيضاء صامتة (مثل "Not allowed to load local
+  // resource: file:///C:/dashboard" بعد خطأ توجيه). الملاحة الداخلية
+  // للـ SPA (تغيير الـ hash عبر HashRouter) ليست تنقلًا فلا تتأثر.
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    const allowed = isDev && url.startsWith("http://localhost:5173");
+    if (!allowed) {
+      event.preventDefault();
+      console.error("[main] تم إلغاء تنقل غير مسموح:", url);
+    }
+  });
+
+  // تسجيل فشل تحميل الصفحة بوضوح بدل شاشة بيضاء صامتة.
+  mainWindow.webContents.on("did-fail-load", (_event, code, desc, url) => {
+    console.error(`[main] فشل تحميل الصفحة (${code} ${desc}): ${url}`);
+  });
 }
 
 // ============================================================
