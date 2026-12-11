@@ -1,0 +1,1048 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<?xml-stylesheet type="text/xsl" href="TextLST.xsl"?>
+<WINDEV_TABLE>
+  <Table_Contenu>
+    <N__Enr.>3</N__Enr.>
+    <IDTextLST>29</IDTextLST>
+    <FichierLibelle>RESULT-SALMI     10   MARS 2022    080-21009510-220411.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2022</AnneeX>
+    <MoisX>8</MoisX>
+    <DateX>8/8/2022</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI     10   MARS 2022    080-21009510-220411.TXT</CheminX>
+    <Montant0>2707295</Montant0>
+    <Montant1>2432722</Montant1>
+    <Montant2>0</Montant2>
+    <MontantGen>5140017</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>4</N__Enr.>
+    <IDTextLST>30</IDTextLST>
+    <FichierLibelle>RESULT-SALMI  10 AVRIL 2022          080-21009510-220511.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2022</AnneeX>
+    <MoisX>8</MoisX>
+    <DateX>8/8/2022</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI  10 AVRIL 2022          080-21009510-220511.TXT</CheminX>
+    <Montant0>2550418</Montant0>
+    <Montant1>2404344</Montant1>
+    <Montant2>0</Montant2>
+    <MontantGen>4954762</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>1</N__Enr.>
+    <IDTextLST>31</IDTextLST>
+    <FichierLibelle>RESULT-SALMI    10 MAI 2022        080-21009510-220612.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2022</AnneeX>
+    <MoisX>8</MoisX>
+    <DateX>8/8/2022</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI    10 MAI 2022        080-21009510-220612.TXT</CheminX>
+    <Montant0>2560926</Montant0>
+    <Montant1>2503521</Montant1>
+    <Montant2>13288</Montant2>
+    <MontantGen>5077735</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>2</N__Enr.>
+    <IDTextLST>32</IDTextLST>
+    <FichierLibelle>RESULT-SALMI    10 JUIN 2022        080-21009510-220712.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2022</AnneeX>
+    <MoisX>8</MoisX>
+    <DateX>8/8/2022</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI    10 JUIN 2022        080-21009510-220712.TXT</CheminX>
+    <Montant0>2720448</Montant0>
+    <Montant1>2195409</Montant1>
+    <Montant2>14776</Montant2>
+    <MontantGen>4930633</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>5</N__Enr.>
+    <IDTextLST>33</IDTextLST>
+    <FichierLibelle>RESULT-SALMI  10 juil-10 aout 2022.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2022</AnneeX>
+    <MoisX>9</MoisX>
+    <DateX>9/1/2022</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI  10 juil-10 aout 2022.TXT</CheminX>
+    <Montant0>2734898</Montant0>
+    <Montant1>2553012</Montant1>
+    <Montant2>22164</Montant2>
+    <MontantGen>5310074</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>6</N__Enr.>
+    <IDTextLST>34</IDTextLST>
+    <FichierLibelle>RESULT-SALMI  10 aout -10 sept 2022.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2022</AnneeX>
+    <MoisX>9</MoisX>
+    <DateX>9/14/2022</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI  10 aout -10 sept 2022.TXT</CheminX>
+    <Montant0>2612490</Montant0>
+    <Montant1>2460689</Montant1>
+    <Montant2>22164</Montant2>
+    <MontantGen>5095343</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>7</N__Enr.>
+    <IDTextLST>35</IDTextLST>
+    <FichierLibelle>RESULT-SALMI   11 sept 2022  10 oct 2022.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2022</AnneeX>
+    <MoisX>10</MoisX>
+    <DateX>10/18/2022</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI   11 sept 2022  10 oct 2022.TXT</CheminX>
+    <Montant0>2600404</Montant0>
+    <Montant1>2054715</Montant1>
+    <Montant2>24576</Montant2>
+    <MontantGen>4679695</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>8</N__Enr.>
+    <IDTextLST>36</IDTextLST>
+    <FichierLibelle>RESULT-SALMI    11 oct 2022- 10 nov 2022.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2022</AnneeX>
+    <MoisX>11</MoisX>
+    <DateX>11/14/2022</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI    11 oct 2022- 10 nov 2022.TXT</CheminX>
+    <Montant0>2479906</Montant0>
+    <Montant1>2481496</Montant1>
+    <Montant2>14700</Montant2>
+    <MontantGen>4976102</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>9</N__Enr.>
+    <IDTextLST>37</IDTextLST>
+    <FichierLibelle>RESULT-SALMI   11-NOV-2022  10-DEC-2022.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2022</AnneeX>
+    <MoisX>12</MoisX>
+    <DateX>12/13/2022</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI   11-NOV-2022  10-DEC-2022.TXT</CheminX>
+    <Montant0>2478143</Montant0>
+    <Montant1>2501411</Montant1>
+    <Montant2>9800</Montant2>
+    <MontantGen>4989354</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>10</N__Enr.>
+    <IDTextLST>38</IDTextLST>
+    <FichierLibelle>RESULT-SALMI    11 dec 2022 - 10 janv 2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>1</MoisX>
+    <DateX>1/15/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI    11 dec 2022 - 10 janv 2023.TXT</CheminX>
+    <Montant0>2722130</Montant0>
+    <Montant1>2672452</Montant1>
+    <Montant2>4900</Montant2>
+    <MontantGen>5399482</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>11</N__Enr.>
+    <IDTextLST>39</IDTextLST>
+    <FichierLibelle>RESULT-SALMI   11 JANV 2023  11 FEV 2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>2</MoisX>
+    <DateX>2/12/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI   11 JANV 2023  11 FEV 2023.TXT</CheminX>
+    <Montant0>2798969</Montant0>
+    <Montant1>2274681</Montant1>
+    <Montant2>0</Montant2>
+    <MontantGen>5073650</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>12</N__Enr.>
+    <IDTextLST>40</IDTextLST>
+    <FichierLibelle>RESULT-SALMI   11-02-2023  10-03-2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>3</MoisX>
+    <DateX>3/12/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI   11-02-2023  10-03-2023.TXT</CheminX>
+    <Montant0>2378681</Montant0>
+    <Montant1>2165899</Montant1>
+    <Montant2>46650</Montant2>
+    <MontantGen>4591230</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>14</N__Enr.>
+    <IDTextLST>42</IDTextLST>
+    <FichierLibelle>RESULT-SALMI   12 MARS 2023 -10 AVRIL 2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>4</MoisX>
+    <DateX>4/12/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI   12 MARS 2023 -10 AVRIL 2023.TXT</CheminX>
+    <Montant0>2666570</Montant0>
+    <Montant1>2095390</Montant1>
+    <Montant2>74400</Montant2>
+    <MontantGen>4836360</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>15</N__Enr.>
+    <IDTextLST>43</IDTextLST>
+    <FichierLibelle>RESULT-SALMI   11 AVRIL 2023 - 10 MAI 2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>5</MoisX>
+    <DateX>5/14/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI   11 AVRIL 2023 - 10 MAI 2023.TXT</CheminX>
+    <Montant0>2371725</Montant0>
+    <Montant1>2132499</Montant1>
+    <Montant2>27172</Montant2>
+    <MontantGen>4531396</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>16</N__Enr.>
+    <IDTextLST>44</IDTextLST>
+    <FichierLibelle>RESULT-SALMI    11 MAI 2023    10 JUIN 2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>6</MoisX>
+    <DateX>6/11/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI    11 MAI 2023    10 JUIN 2023.TXT</CheminX>
+    <Montant0>2273834</Montant0>
+    <Montant1>2489265</Montant1>
+    <Montant2>44894</Montant2>
+    <MontantGen>4807993</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>17</N__Enr.>
+    <IDTextLST>46</IDTextLST>
+    <FichierLibelle>RESULT-SALMI   11-06-2023    10-07 2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>7</MoisX>
+    <DateX>7/11/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI   11-06-2023    10-07 2023.TXT</CheminX>
+    <Montant0>2551577</Montant0>
+    <Montant1>2329565</Montant1>
+    <Montant2>18900</Montant2>
+    <MontantGen>4900042</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>18</N__Enr.>
+    <IDTextLST>47</IDTextLST>
+    <FichierLibelle>RESULT-SALMI     11-07-2023         10-08-2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>8</MoisX>
+    <DateX>8/19/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI     11-07-2023         10-08-2023.TXT</CheminX>
+    <Montant0>2871557</Montant0>
+    <Montant1>2592258</Montant1>
+    <Montant2>28350</Montant2>
+    <MontantGen>5492165</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>19</N__Enr.>
+    <IDTextLST>48</IDTextLST>
+    <FichierLibelle>RESULT-SALMI      11-08-2023---10-09-2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>9</MoisX>
+    <DateX>9/17/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI      11-08-2023---10-09-2023.TXT</CheminX>
+    <Montant0>2650913</Montant0>
+    <Montant1>2215594</Montant1>
+    <Montant2>18900</Montant2>
+    <MontantGen>4885407</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>20</N__Enr.>
+    <IDTextLST>49</IDTextLST>
+    <FichierLibelle>RESULT-SALMI   11-09-2023--10-10-2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>10</MoisX>
+    <DateX>10/12/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI   11-09-2023--10-10-2023.TXT</CheminX>
+    <Montant0>2600780</Montant0>
+    <Montant1>2062778</Montant1>
+    <Montant2>18900</Montant2>
+    <MontantGen>4682458</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>21</N__Enr.>
+    <IDTextLST>50</IDTextLST>
+    <FichierLibelle>RESULT-SALMI            11-10-2023--11-11-2023.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>11</MoisX>
+    <DateX>11/12/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI            11-10-2023--11-11-2023.TXT</CheminX>
+    <Montant0>2378103</Montant0>
+    <Montant1>2282602</Montant1>
+    <Montant2>28350</Montant2>
+    <MontantGen>4689055</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>22</N__Enr.>
+    <IDTextLST>51</IDTextLST>
+    <FichierLibelle>RESULT-SALMI            080-21009510-231211.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2023</AnneeX>
+    <MoisX>12</MoisX>
+    <DateX>12/11/2023</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI            080-21009510-231211.TXT</CheminX>
+    <Montant0>2260512</Montant0>
+    <Montant1>2183128</Montant1>
+    <Montant2>33400</Montant2>
+    <MontantGen>4477040</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>23</N__Enr.>
+    <IDTextLST>52</IDTextLST>
+    <FichierLibelle>RESULT-SALMI 10 JANV 2024.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>1</MoisX>
+    <DateX>1/14/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI 10 JANV 2024.TXT</CheminX>
+    <Montant0>2328812</Montant0>
+    <Montant1>2524020</Montant1>
+    <Montant2>55891</Montant2>
+    <MontantGen>4908723</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>24</N__Enr.>
+    <IDTextLST>53</IDTextLST>
+    <FichierLibelle>RESULT-SALMI            080-21009510-240212.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>2</MoisX>
+    <DateX>2/18/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI            080-21009510-240212.TXT</CheminX>
+    <Montant0>2282544</Montant0>
+    <Montant1>2179060</Montant1>
+    <Montant2>33400</Montant2>
+    <MontantGen>4495004</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>25</N__Enr.>
+    <IDTextLST>54</IDTextLST>
+    <FichierLibelle>RESULT-SALMI            080-21009510-240312.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>3</MoisX>
+    <DateX>3/13/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI            080-21009510-240312.TXT</CheminX>
+    <Montant0>2257908</Montant0>
+    <Montant1>2538010</Montant1>
+    <Montant2>50100</Montant2>
+    <MontantGen>4846018</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>26</N__Enr.>
+    <IDTextLST>55</IDTextLST>
+    <FichierLibelle>RESULT-SALMI            080-21009510-240414.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>4</MoisX>
+    <DateX>4/15/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI            080-21009510-240414.TXT</CheminX>
+    <Montant0>2307601</Montant0>
+    <Montant1>2104815</Montant1>
+    <Montant2>33400</Montant2>
+    <MontantGen>4445816</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>27</N__Enr.>
+    <IDTextLST>56</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-240512.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>5</MoisX>
+    <DateX>5/12/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-240512.TXT</CheminX>
+    <Montant0>1912170</Montant0>
+    <Montant1>2336022</Montant1>
+    <Montant2>33400</Montant2>
+    <MontantGen>4281592</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>28</N__Enr.>
+    <IDTextLST>57</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-240611.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>6</MoisX>
+    <DateX>6/11/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-240611.TXT</CheminX>
+    <Montant0>2681390</Montant0>
+    <Montant1>2216615</Montant1>
+    <Montant2>50100</Montant2>
+    <MontantGen>4948105</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>29</N__Enr.>
+    <IDTextLST>58</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-240711.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>7</MoisX>
+    <DateX>7/14/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-240711.TXT</CheminX>
+    <Montant0>1866299</Montant0>
+    <Montant1>2199842</Montant1>
+    <Montant2>33400</Montant2>
+    <MontantGen>4099541</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>30</N__Enr.>
+    <IDTextLST>59</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-240811.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>9</MoisX>
+    <DateX>9/2/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-240811.TXT</CheminX>
+    <Montant0>2218470</Montant0>
+    <Montant1>2512319</Montant1>
+    <Montant2>50100</Montant2>
+    <MontantGen>4780889</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>31</N__Enr.>
+    <IDTextLST>60</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-240911.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>9</MoisX>
+    <DateX>9/19/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-240911.TXT</CheminX>
+    <Montant0>2165761</Montant0>
+    <Montant1>2462122</Montant1>
+    <Montant2>50100</Montant2>
+    <MontantGen>4677983</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>32</N__Enr.>
+    <IDTextLST>61</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-241011.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>10</MoisX>
+    <DateX>10/15/2024</DateX>
+    <CheminX>D:\RESULT-21009510-SALMI            080-241011.TXT</CheminX>
+    <Montant0>2114373</Montant0>
+    <Montant1>1976213</Montant1>
+    <Montant2>33400</Montant2>
+    <MontantGen>4123986</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>33</N__Enr.>
+    <IDTextLST>62</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-241111.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>11</MoisX>
+    <DateX>11/12/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\DATE 10\RESULT-21009510-SALMI            080-241111.TXT</CheminX>
+    <Montant0>1940727</Montant0>
+    <Montant1>2327266</Montant1>
+    <Montant2>50100</Montant2>
+    <MontantGen>4318093</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>34</N__Enr.>
+    <IDTextLST>63</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-241211.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2024</AnneeX>
+    <MoisX>12</MoisX>
+    <DateX>12/11/2024</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-241211.TXT</CheminX>
+    <Montant0>1940399</Montant0>
+    <Montant1>1923210</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>3878109</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>35</N__Enr.>
+    <IDTextLST>64</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-250112.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>1</MoisX>
+    <DateX>1/13/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-250112.TXT</CheminX>
+    <Montant0>1654458</Montant0>
+    <Montant1>2082708</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>3751666</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>36</N__Enr.>
+    <IDTextLST>65</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-250211.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>2</MoisX>
+    <DateX>2/13/2025</DateX>
+    <CheminX>D:\RESULT-21009510-SALMI            080-250211.TXT</CheminX>
+    <Montant0>1856005</Montant0>
+    <Montant1>1853772</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>3724277</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>37</N__Enr.>
+    <IDTextLST>66</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-250311.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>3</MoisX>
+    <DateX>3/11/2025</DateX>
+    <CheminX>D:\RESULT-21009510-SALMI            080-250311.TXT</CheminX>
+    <Montant0>1704739</Montant0>
+    <Montant1>2217662</Montant1>
+    <Montant2>21750</Montant2>
+    <MontantGen>3944151</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>38</N__Enr.>
+    <IDTextLST>67</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-250411.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>4</MoisX>
+    <DateX>4/13/2025</DateX>
+    <CheminX>D:\RESULT-21009510-SALMI            080-250411.TXT</CheminX>
+    <Montant0>1553888</Montant0>
+    <Montant1>1776510</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>3344898</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>39</N__Enr.>
+    <IDTextLST>68</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-250511.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>5</MoisX>
+    <DateX>5/9/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\DATE 10\CCP EXCEL 2025\RESULT-21009510-SALMI            080-250511.TXT</CheminX>
+    <Montant0>1491961</Montant0>
+    <Montant1>2061150</Montant1>
+    <Montant2>21750</Montant2>
+    <MontantGen>3574861</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>40</N__Enr.>
+    <IDTextLST>69</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-250611.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>6</MoisX>
+    <DateX>6/1/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\DATE 10\RESULT-21009510-SALMI            080-250611.TXT</CheminX>
+    <Montant0>1300093</Montant0>
+    <Montant1>1929243</Montant1>
+    <Montant2>21750</Montant2>
+    <MontantGen>3251086</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>41</N__Enr.>
+    <IDTextLST>70</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-250711.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>6</MoisX>
+    <DateX>6/12/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\DATE 10\RESULT-21009510-SALMI            080-250711.TXT</CheminX>
+    <Montant0>1180483</Montant0>
+    <Montant1>1767891</Montant1>
+    <Montant2>21750</Montant2>
+    <MontantGen>2970124</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>42</N__Enr.>
+    <IDTextLST>71</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-250811.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>6</MoisX>
+    <DateX>6/24/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\ملفات توقيف 10\RESULT-21009510-SALMI            080-250811.TXT</CheminX>
+    <Montant0>979905</Montant0>
+    <Montant1>1708826</Montant1>
+    <Montant2>21750</Montant2>
+    <MontantGen>2710481</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>43</N__Enr.>
+    <IDTextLST>72</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-250911.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>9</MoisX>
+    <DateX>9/17/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\DATE 10\RESULT-21009510-SALMI            080-250911.TXT</CheminX>
+    <Montant0>738977</Montant0>
+    <Montant1>1389516</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>2142993</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>44</N__Enr.>
+    <IDTextLST>73</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-251012.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>10</MoisX>
+    <DateX>10/13/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\DATE 10\RESULT-21009510-SALMI            080-251012.TXT</CheminX>
+    <Montant0>827271</Montant0>
+    <Montant1>1289868</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>2131639</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>45</N__Enr.>
+    <IDTextLST>74</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-251111.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>11</MoisX>
+    <DateX>11/12/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\DATE 10\RESULT-21009510-SALMI            080-251111.TXT</CheminX>
+    <Montant0>698206</Montant0>
+    <Montant1>1336336</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>2049042</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>46</N__Enr.>
+    <IDTextLST>75</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-251211.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>12</MoisX>
+    <DateX>12/15/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\DATE 10\RESULT-21009510-SALMI            080-251211.TXT</CheminX>
+    <Montant0>658645</Montant0>
+    <Montant1>1672510</Montant1>
+    <Montant2>21750</Montant2>
+    <MontantGen>2352905</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>47</N__Enr.>
+    <IDTextLST>76</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-260111.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>8</MoisX>
+    <DateX>8/6/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\DATE 10\RESULT-21009510-SALMI            080-260111.TXT</CheminX>
+    <Montant0>505202</Montant0>
+    <Montant1>1127629</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>1647331</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>49</N__Enr.>
+    <IDTextLST>78</IDTextLST>
+    <FichierLibelle>RESULT-10 fev2026.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>8</MoisX>
+    <DateX>8/19/2025</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-10 fev2026.TXT</CheminX>
+    <Montant0>597867</Montant0>
+    <Montant1>1049747</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>1662114</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>48</N__Enr.>
+    <IDTextLST>79</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-260311.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2025</AnneeX>
+    <MoisX>8</MoisX>
+    <DateX>8/23/2025</DateX>
+    <CheminX>F:\RESULT-21009510-SALMI            080-260311.TXT</CheminX>
+    <Montant0>276874</Montant0>
+    <Montant1>1045838</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>1337212</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>13</N__Enr.>
+    <IDTextLST>80</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-260412.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>4</MoisX>
+    <DateX>4/8/2026</DateX>
+    <CheminX>F:\RESULT-21009510-SALMI            080-260412.TXT</CheminX>
+    <Montant0>306580</Montant0>
+    <Montant1>1016997</Montant1>
+    <Montant2>14500</Montant2>
+    <MontantGen>1338077</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>50</N__Enr.>
+    <IDTextLST>81</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-260511.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>4</MoisX>
+    <DateX>4/18/2026</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-260511.TXT</CheminX>
+    <Montant0>301091</Montant0>
+    <Montant1>1352973</Montant1>
+    <Montant2>21750</Montant2>
+    <MontantGen>1675814</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>51</N__Enr.>
+    <IDTextLST>82</IDTextLST>
+    <FichierLibelle>edit RESULT-21009510-SALMI            080-260511 - edit.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>4</MoisX>
+    <DateX>4/18/2026</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\edit RESULT-21009510-SALMI            080-260511 - edit.TXT</CheminX>
+    <Montant0>56181</Montant0>
+    <Montant1>50565</Montant1>
+    <Montant2>0</Montant2>
+    <MontantGen>106746</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>52</N__Enr.>
+    <IDTextLST>83</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-260611.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>4</MoisX>
+    <DateX>4/27/2026</DateX>
+    <CheminX>C:\Users\DELL PRO\Downloads\RESULT-21009510-SALMI            080-260611.TXT</CheminX>
+    <Montant0>191400</Montant0>
+    <Montant1>1345498</Montant1>
+    <Montant2>68030</Montant2>
+    <MontantGen>1604928</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>53</N__Enr.>
+    <IDTextLST>84</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-260712.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>7</MoisX>
+    <DateX>7/12/2026</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-260712.TXT</CheminX>
+    <Montant0>180979</Montant0>
+    <Montant1>1344176</Montant1>
+    <Montant2>91170</Montant2>
+    <MontantGen>1616325</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>54</N__Enr.>
+    <IDTextLST>85</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-260811.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>9</MoisX>
+    <DateX>9/6/2026</DateX>
+    <CheminX>C:\Users\DELL PRO\Downloads\RESULT-21009510-SALMI            080-260811.TXT</CheminX>
+    <Montant0>289655</Montant0>
+    <Montant1>1400096</Montant1>
+    <Montant2>91170</Montant2>
+    <MontantGen>1780921</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>55</N__Enr.>
+    <IDTextLST>86</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-260911.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>9</MoisX>
+    <DateX>9/19/2026</DateX>
+    <CheminX>C:\Users\DELL PRO\Downloads\RESULT-21009510-SALMI            080-260911.TXT</CheminX>
+    <Montant0>303870</Montant0>
+    <Montant1>1108220</Montant1>
+    <Montant2>60780</Montant2>
+    <MontantGen>1472870</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>56</N__Enr.>
+    <IDTextLST>87</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-261011.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>10</MoisX>
+    <DateX>10/19/2026</DateX>
+    <CheminX>C:\Users\DELL PRO\Downloads\RESULT-21009510-SALMI            080-261011.TXT</CheminX>
+    <Montant0>405935</Montant0>
+    <Montant1>1155203</Montant1>
+    <Montant2>60780</Montant2>
+    <MontantGen>1621918</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>57</N__Enr.>
+    <IDTextLST>88</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-261011 (1).TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>11</MoisX>
+    <DateX>11/18/2026</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-261011 (1).TXT</CheminX>
+    <Montant0>405935</Montant0>
+    <Montant1>1155203</Montant1>
+    <Montant2>60780</Montant2>
+    <MontantGen>1621918</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+  <Table_Contenu>
+    <N__Enr.>58</N__Enr.>
+    <IDTextLST>89</IDTextLST>
+    <FichierLibelle>RESULT-21009510-SALMI            080-261111.TXT</FichierLibelle>
+    <CodeSociete/>
+    <FichierContenu/>
+    <Remarque/>
+    <Transf>1</Transf>
+    <AnneeX>2026</AnneeX>
+    <MoisX>11</MoisX>
+    <DateX>11/22/2026</DateX>
+    <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-21009510-SALMI            080-261111.TXT</CheminX>
+    <Montant0>491105</Montant0>
+    <Montant1>1608571</Montant1>
+    <Montant2>91170</Montant2>
+    <MontantGen>2190846</MontantGen>
+    <ValideX/>
+  </Table_Contenu>
+</WINDEV_TABLE>
