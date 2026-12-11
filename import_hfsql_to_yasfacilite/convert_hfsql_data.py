@@ -48,6 +48,10 @@ convert_hfsql_data.py — كود تحويل بيانات النظام القدي
     تحل التعارض، والمرجع القديم يُحفظ في ملاحظات العقد).
   * كل سطر RETOUR (TextLIG) يُربط بقسطه أو يُسجّل في التقرير، وكل دفعة
     (ReglementLST) تُنقل أو تُسجّل — لا شيء يختفي بصمت.
+  * دوسييهات موجودة في TextLIG فقط (بلا سجل في AchatsLST، بمراجع مثل
+    FP260055): زبونها يُنشأ من pCCP/pNom إن لم يكن في ClientsLST، وكل
+    دوسييه يُنقل كعقد مستقل بوضع «الأسطر هي الحقيقة» وحالات أقساطه من
+    EtatX — لا يُسقط سطر ولا يفقد زبون له CCP.
   * مطابقة المتبقيات (القديم مقابل المحسوب) لكل زبون في تقرير مستقل.
 
 حالات الاقتطاع الصحيحة (منع ظهور «معلق» لمقتطع تاريخياً):
@@ -106,6 +110,7 @@ from pathlib import Path
 
 # ---------------------------------------------------------------- إعدادات عامة
 SEQ_NS = 100000            # مساحة مراجع فئة 30 (وكل إزاحة تلقائية إضافية)
+TLIG_SEQ_BASE = 500001     # تسلسلات الدوسييهات الموجودة في TextLIG فقط (FP…)
 MIG_USER = "migration"     # مستخدم الترحيل (معطل — لا يمكنه الدخول)
 DEFAULT_SRC = "import_hfsql_to_yasfacilite"
 
@@ -840,12 +845,20 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     # 2) تجميع أسطر RETOUR والدفعات حسب الدوسييه
     # ================================================================
     lines_by_doss = defaultdict(list)
+    lines_invalid_ref = []   # أسطر بمرجع غير رقمي (مثل FP260055) أو خارج النطاق —
+                             # لا تُسقط: تُنقل لاحقاً كعقود مستقلة لزبونها من pCCP
     for l in lignes:
         dref = parse_dossier(clean(l.get("pDoss")))
         if not dref or dref[1] < 1990 or dref[1] > 2100 or dref[0] <= 0:
-            issue_cat("سطر RETOUR بمرجع غير صالح", clean(l.get("IDTextLIG")),
-                      strip_m_prefix(clean(l.get("pNom"))),
-                      f"pDoss='{clean(l.get('pDoss'))}' — تجاهل")
+            l["_ym"] = None
+            y, mth = inum(l.get("AnneeX"), 0), inum(l.get("MoisX"), 0)
+            if y >= 2000 and 1 <= mth <= 12:
+                l["_ym"] = (y, mth)
+            else:
+                d = parse_date(l.get("pDate"))
+                if d:
+                    l["_ym"] = (int(d[:4]), int(d[5:7]))
+            lines_invalid_ref.append(l)
             continue
         l["_ym"] = None
         y, mth = inum(l.get("AnneeX"), 0), inum(l.get("MoisX"), 0)
@@ -1364,6 +1377,213 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                       f"القديم={max(old_rest, 0):g} المحسوب={owed:g}")
 
     # ================================================================
+    # 3-مكرر) دوسييهات موجودة في TextLIG فقط (بلا سجل في AchatsLST):
+    #   أسطر RETOUR بمرجع غير رقمي مثل FP260055، أو بمرجع دوسييه غير
+    #   معالج إطلاقاً. زبونها يُنشأ من pCCP/pNom إن لم يوجد، وكل دوسييه
+    #   يُنقل كعقد مستقل بوضع «الأسطر هي الحقيقة» وحالات أقساطه من
+    #   EtatX — فلا يُسقط سطر RETOUR ولا يفقد زبون ما دام له CCP.
+    # ================================================================
+    def strip_honorific(name):
+        """يزيل بادئات اللقب من أسماء أسطر RETOUR: M. / MME / MLLE / MR."""
+        return re.sub(r"^(MME|MLLE|MR)\s+|^M\.\s*", "", (name or "").strip(),
+                      flags=re.IGNORECASE).strip()
+
+    def line_sort_key(l):
+        return (l["_ym"] or (9999, 12), parse_date(l.get("pDate")) or "9999")
+
+    orphan_lines = list(lines_invalid_ref)
+    for dref_l, lines_d in list(lines_by_doss.items()):
+        if lines_d and dref_l not in processed_drefs:
+            orphan_lines.extend(lines_d)
+            del lines_by_doss[dref_l]      # نُقلت — لا تُبلَّغ كأسطر ضائعة
+
+    by_cust = defaultdict(lambda: defaultdict(list))
+    for l in orphan_lines:
+        ccp_l = norm_ccp(ccp_digits(l.get("pCCP")))
+        if not ccp_l or ccp_l.strip("0") == "":
+            # بلا CCP أو CCP صفري ('0') — لا هوية حقيقية ولا يمكن إنشاء زبون
+            issue_cat("سطر RETOUR بلا CCP لدوسييه غير معالج — لم يُنقل",
+                      clean(l.get("IDTextLIG")), strip_m_prefix(clean(l.get("pNom"))),
+                      f"pDoss='{clean(l.get('pDoss'))}' ولا يوجد pCCP لإنشاء زبون أو ربط السطر")
+            continue
+        by_cust[ccp_l][clean(l.get("pDoss"))].append(l)
+
+    tlig_next = {}          # آخر تسلسل مُسند في مساحة TextLIG لكل سنة
+    n_orph_cust = n_orph_contr = 0
+
+    def tlig_sequence(year_s):
+        """أول تسلسل حرة في مساحة TextLIG (500001+) للسنة — لا تمس عدادات البرنامج."""
+        s = tlig_next.get(year_s, TLIG_SEQ_BASE)
+        while cur.execute("SELECT 1 FROM contracts WHERE store_id=? AND year=? AND sequence=?",
+                          (store_id, year_s, s)).fetchone():
+            s += 1
+        tlig_next[year_s] = s + 1
+        return s
+
+    for ccp_l in sorted(by_cust):
+        doss_map = by_cust[ccp_l]
+        all_l = [l for ls in doss_map.values() for l in ls]
+        first_line = min(all_l, key=line_sort_key)
+        cust_id = existing_ccp.get(ccp_l)
+        if cust_id is None:
+            # زبون موجود في TextLIG فقط: يُنشأ من pCCP + pNom (الهوية = الحساب)
+            nm = strip_honorific(clean(first_line.get("pNom"))) or f"زبون CCP {ccp_l}"
+            parts = nm.split(" ", 1)
+            last_n, first_n = parts[0], (parts[1] if len(parts) > 1 else "")
+            d0 = parse_date(first_line.get("pDate")) or ts[:10]
+            created_at_o = f"{d0} 12:00:00"
+            cur.execute(
+                build_insert("customers", CUSTOMER_COLS,
+                             {"is_active": "1", "deleted_at": "NULL",
+                              "version": "1", "device_id": "NULL"}),
+                (new_uuid(), store_id, first_n or "-", last_n, ccp_l, "00",
+                 ccp_l.lstrip("0") or "0", None, None,
+                 f"[{cat_label}] أُنشئ أثناء الترحيل من أسطر RETOUR (TextLIG) — "
+                 "غير موجود في ClientsLST", created_at_o, created_at_o))
+            cust_id = cur.lastrowid
+            existing_ccp[ccp_l] = cust_id
+            n_orph_cust += 1
+            issue_cat("زبون أُنشئ من أسطر RETOUR", ccp_l, nm,
+                      "CCP موجود في TextLIG فقط بلا سجل في ClientsLST — أُنشئ له سجل زبون "
+                      "ونُقلت أسطره كعقد/عقود مستقلة")
+        if cust_id not in cust_meta:
+            r = cur.execute("SELECT ccp, ccp_key, last_name, first_name"
+                            " FROM customers WHERE id=?", (cust_id,)).fetchone()
+            ensure_meta(cust_id, r[0], r[1] or "00",
+                        f"{r[2] or ''} {r[3] or ''}".strip().upper() or "زبون",
+                        cfg["default_jour"])
+        # أسماء مختلفة على نفس الحساب تُحفظ في ملاحظات الزبون (الهوية = CCP)
+        names_seen = {strip_honorific(clean(l.get("pNom"))) for l in all_l}
+        names_seen.discard("")
+        reg_name = (cust_meta[cust_id].get("name") or "").strip().upper()
+        for nm in names_seen:
+            if nm and nm.upper() != reg_name:
+                shared["alt_names"].setdefault(cust_id, set()).add(nm)
+        info = cust_meta[cust_id]
+
+        for raw_doss, ls in sorted(doss_map.items()):
+            ls.sort(key=line_sort_key)
+            dref_o = parse_dossier(raw_doss)
+            if dref_o and 1990 <= dref_o[1] <= 2100 and dref_o[0] > 0:
+                # مرجع رقمي صالح لكن دوسييهه غير موجود في AchatsLST — نفس مساحة الفئة
+                seq_o, year_o = dref_o
+                year = year_o
+                eff_seq = free_sequence(year, seq_o + cfg["seq_shift"])
+                base_ref = f"{cfg['ref_prefix']}{seq_o}/{year_o}"
+                ref_note = f"{seq_o}/{year_o}"
+            else:
+                # مرجع غير رقمي (FP…): تسلسل من مساحة TextLIG وسنة من أسطره
+                years_o = [l["_ym"][0] for l in ls if l["_ym"]]
+                year = san_year(min(years_o) if years_o else int(ts[:4]), int(ts[:4]))
+                eff_seq = tlig_sequence(year)
+                base_ref = f"{cfg['ref_prefix']}{raw_doss or f'TEXTLIG-{eff_seq}'}"
+                ref_note = raw_doss or f"TEXTLIG-{eff_seq}"
+            visible_ref = base_ref
+            n_sfx = 2
+            while cur.execute("SELECT 1 FROM contract_items WHERE store_id=? AND reference=?",
+                              (store_id, visible_ref)).fetchone():
+                visible_ref = f"{base_ref}-{n_sfx}"
+                n_sfx += 1
+
+            d0 = parse_date(ls[0].get("pDate"))
+            jour = int(d0[8:10]) if d0 else cfg["default_jour"]
+            if not 1 <= jour <= 31:
+                jour = cfg["default_jour"]
+            amts_o = [num(l.get("pMnt")) for l in ls if num(l.get("pMnt")) > 0]
+            mnt_o = Counter(amts_o).most_common(1)[0][0] if amts_o else 0
+
+            slots = []
+            for i, l in enumerate(ls):
+                if l["_ym"]:
+                    y2, m2 = l["_ym"]
+                else:
+                    dd = parse_date(l.get("pDate")) or f"{year}-01-01"
+                    y2, m2 = int(dd[:4]), int(dd[5:7])
+                y2 = san_year(y2, year)
+                slots.append({"sort": i + 1, "y": y2, "m": m2,
+                              "due": due_str(y2, m2, jour), "status": None,
+                              "amount": None, "line": l, "reg": None, "note": ""})
+            for s in slots:
+                code = inum(s["line"].get("EtatX"), -1)
+                base_st = ETAT_STATUS.get(code)
+                if base_st is None:
+                    base_st = "rejected"
+                    issue_cat("كود حالة غير معروف", eff_seq, ref_note,
+                              f"EtatX={code} في سطر {clean(s['line'].get('IDTextLIG'))} — اعتُبر مرفوضاً")
+                s["status"] = base_st
+                amt_o = num(s["line"].get("pMnt"))
+                s["amount"] = amt_o if amt_o > 0 else (mnt_o if mnt_o > 0 else 0)
+
+            total_o = sum(s["amount"] or 0 for s in slots)
+            status_c = "active" if any(s["status"] in OWED_STATUSES
+                                       for s in slots) else "completed"
+            ddebut_iso = slots[0]["due"]
+            dfin = slots[-1]["due"]
+            created_at_o = f"{(parse_date(ls[0].get('pDate')) or ts[:10])} 12:00:00"
+            notes_c = (f"[{cat_label}] دوسييه موجود في TextLIG فقط (بلا سجل في AchatsLST) — "
+                       f"نُقل كعقد مستقل من {len(ls)} سطر RETOUR. المرجع الأصلي: "
+                       f"{raw_doss or ref_note}")
+
+            cur.execute(
+                build_insert("contracts",
+                             ["store_id", "uuid", "customer_id", "year", "sequence",
+                              "status", "notes", "created_at", "updated_at",
+                              "deleted_at", "version", "device_id"],
+                             {"deleted_at": "NULL", "version": "1", "device_id": "NULL"}),
+                (store_id, new_uuid(), cust_id, year, eff_seq, status_c,
+                 notes_c, created_at_o, created_at_o))
+            contract_id = cur.lastrowid
+
+            product_name = f"عقد من أسطر الاقتطاع (RETOUR) — دوسييه {ref_note}"
+            cur.execute(
+                build_insert("contract_items",
+                             ["uuid", "store_id", "contract_id", "product_id", "category_id",
+                              "product_name_snapshot", "product_cost_price_snapshot",
+                              "selling_price", "amount", "nbr_echeance", "jour_prel",
+                              "ddebut", "dfin", "reference", "suffix", "status",
+                              "created_at", "updated_at", "deleted_at", "version", "device_id"],
+                             {"product_id": "NULL", "suffix": "1", "deleted_at": "NULL",
+                              "version": "1", "device_id": "NULL"}),
+                (new_uuid(), store_id, contract_id, shared["cat_ids"][cfg["code"]],
+                 product_name, None, round(total_o, 2), round(mnt_o, 2),
+                 max(len(slots), 1), jour, ddebut_iso, dfin, visible_ref, status_c,
+                 created_at_o, created_at_o))
+            item_id = cur.lastrowid
+
+            for s in slots:
+                poste = clean(s["line"].get("pFich")) or None
+                processed_date = parse_date(s["line"].get("pDate"))
+                cur.execute(
+                    build_insert("installments",
+                                 ["uuid", "store_id", "contract_item_id", "contract_id",
+                                  "customer_id", "customer_ccp_snapshot", "customer_ccp_key_snapshot",
+                                  "customer_name_snapshot", "amount", "reference", "jour_prel",
+                                  "sort_order", "due_date", "due_month", "due_year", "status",
+                                  "poste_reference", "processed_at", "processed_date",
+                                  "created_at", "updated_at", "deleted_at", "version", "device_id"],
+                                 {"processed_at": "NULL", "deleted_at": "NULL",
+                                  "version": "1", "device_id": "NULL"}),
+                    (new_uuid(), store_id, item_id, contract_id, cust_id,
+                     info["ccp"], info["key"], info["name"], round(s["amount"] or 0, 2),
+                     visible_ref, jour, s["sort"], s["due"], s["m"], s["y"],
+                     s["status"], poste, processed_date, created_at_o, created_at_o))
+                n_install += 1
+                status_counter[s["status"]] += 1
+                mstat = monthly[(s["y"], s["m"])][s["status"]]
+                mstat[0] += 1
+                mstat[1] += s["amount"] or 0
+                if s["status"] in OWED_STATUSES:
+                    shared["owed_by_cust"][cust_id] = \
+                        shared["owed_by_cust"].get(cust_id, 0.0) + (s["amount"] or 0)
+
+            if dref_o:
+                processed_drefs.add(dref_o)
+            n_orph_contr += 1
+            issue_cat("دوسييه من TextLIG فقط — نُقل كعقد مستقل", eff_seq, ref_note,
+                      f"الزبون {info['name']} ({ccp_l}) — {len(ls)} سطر RETOUR "
+                      f"بمجموع {total_o:g} دج، المرجع الظاهر {visible_ref}")
+
+    # ================================================================
     # 4) دفعات لم تُلحق بأي عقد -> دفعات نقدية مستقلة لزبونها
     #    (بلا دوسييه، أو دوسييه غير معالج، أو دوسييه متعدد الزبائن لم
     #    يطابق فيها الزبون أياً من سجلاته). الهوية = CCP: تُربط بالزبون
@@ -1445,6 +1665,9 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             n_bal += 1
 
     print(f"  عقود={n_contracts} بنود={n_items} أقساط={n_install}")
+    if n_orph_contr:
+        print(f"  دوسييهات TextLIG فقط نُقلت كعقود مستقلة: {n_orph_contr} "
+              f"(زبائن أُنشئوا من pCCP/pNom: {n_orph_cust})")
     if status_counter:
         print("  حالات الأقساط: " + " | ".join(f"{STATUS_AR[k]}={v}"
                                                for k, v in sorted(status_counter.items())))
@@ -1458,6 +1681,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     return {"customers": n_customers, "contracts": n_contracts,
             "items": n_items, "installments": n_install,
             "payments_cash": len(cash_rows) + n_orphan_pay,
+            "contracts_textlig": n_orph_contr, "customers_textlig": n_orph_cust,
             "statuses": dict(status_counter)}
 
 
@@ -1594,7 +1818,7 @@ def main():
                  "تحويل بيانات HFSQL (فئة 10 + فئة 30)", ts, ts))
             mig_id = cur.lastrowid
 
-        # ---- فئات الاقتطاع: تُقرأ من القاعدة، وإن لم توجد تُنشأ آلياً مع تنبيه
+        # ---- فئات الاقتطاع: تُقرأ من القاعدة، وإن لم توجد تُنشئ آلياً مع تنبيه
         cat_ids = {}
         for cfg in cfgs:
             r = cur.execute("SELECT id, name, ccp_account, ccp_key FROM categories"
