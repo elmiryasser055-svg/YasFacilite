@@ -46,8 +46,12 @@ convert_hfsql_data.py — كود تحويل بيانات النظام القدي
 الاكتمال (لا فقدان):
   * كل دوسييه في AchatsLST يُنقل — لا تخطي بسبب التعارض (الإزاحة التلقائية
     تحل التعارض، والمرجع القديم يُحفظ في ملاحظات العقد).
-  * كل سطر RETOUR (TextLIG) يُربط بقسطه أو يُسجّل في التقرير، وكل دفعة
-    (ReglementLST) تُنقل أو تُسجّل — لا شيء يختفي بصمت.
+  * كل سطر RETOUR (TextLIG) يُنقل فعلياً لا في التقرير فقط: ما رُبط بدوسييه
+    يلحق بقسطه، وما فشل ربطه (مرجع تالف، دوسييه غير موجود، تعدد زبائن)
+    يُنقَذ لصاحب الحساب عبر pCCP — يُلحق بقسط عقد الزبون إن عُرف العقد من
+    (تسلسل المرجع + الزبون)، وإلا فالمبلغ المقتطع يُسجّل دفعة نقدية على
+    الزبون بغضّ النظر عن الاسم المدوّن على السطر. وكل دفعة (ReglementLST)
+    تُنقل أو تُسجّل — لا شيء يختفي بصمت.
   * مطابقة المتبقيات (القديم مقابل المحسوب) لكل زبون في تقرير مستقل.
 
 حالات الاقتطاع الصحيحة (منع ظهور «معلق» لمقتطع تاريخياً):
@@ -840,12 +844,11 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     # 2) تجميع أسطر RETOUR والدفعات حسب الدوسييه
     # ================================================================
     lines_by_doss = defaultdict(list)
+    lines_bad_ref = []      # أسطر بمرجع تالف — لا تُهمَل، تُنقَذ لاحقاً عبر pCCP
     for l in lignes:
         dref = parse_dossier(clean(l.get("pDoss")))
         if not dref or dref[1] < 1990 or dref[1] > 2100 or dref[0] <= 0:
-            issue_cat("سطر RETOUR بمرجع غير صالح", clean(l.get("IDTextLIG")),
-                      strip_m_prefix(clean(l.get("pNom"))),
-                      f"pDoss='{clean(l.get('pDoss'))}' — تجاهل")
+            lines_bad_ref.append(l)
             continue
         l["_ym"] = None
         y, mth = inum(l.get("AnneeX"), 0), inum(l.get("MoisX"), 0)
@@ -1411,23 +1414,248 @@ def import_category(cur, args, cfg, store_id, shared, ts):
              shared["mig_id"], f"{date} 12:00:00", f"{date} 12:00:00"))
         n_orphan_pay += 1
 
-    # أسطر RETOUR لم تُلحق بأي عقد: دوسييه غير معالج (غير موجود أو مكرر لنفس
-    # الزبون) أو دوسييه متعدد الزبائن لم يطابق فيها pCCP أياً من سجلاته
-    for dref, lines_d in sorted(lines_by_doss.items()):
-        if not lines_d:
-            continue
-        if dref not in processed_drefs:
-            issue_cat("أسطر RETOUR لدوسييه غير معالج", dref[0], f"{dref[0]}/{dref[1]}",
-                      f"{len(lines_d)} سطر — الدوسييه غير موجود في AchatsLST أو مكرر لنفس الزبون")
-        else:
+    # ================================================================
+    # 5) إنقاذ أسطر RETOUR يتيمة — النقل عبر pCCP (الهوية = الحساب)
+    #    أسطر فشل ربطها بدوسييهها (مرجع تالف، دوسييه غير موجود في
+    #    AchatsLST، أو دوسييه متعدد الزبائن لم يطابق فيها pCCP) لا
+    #    تُهمَل بعد التسجيل في التقرير: تُنقل لصاحب الحساب pCCP —
+    #    تُلحق بقسط عقد الزبون إذا عُرف العقد من (تسلسل المرجع + الزبون
+    #    صاحب الحساب)، وإلا فالمبلغ المقتطع (EtatX=0) يُسجَّل دفعة
+    #    نقدية على الزبون بغضّ النظر عن الاسم المدوّن على السطر.
+    # ================================================================
+    def line_ym(l):
+        """شهر السطر: AnneeX/MoisX وإلا من pDate — وإلا None."""
+        y, mth = inum(l.get("AnneeX"), 0), inum(l.get("MoisX"), 0)
+        if y >= 2000 and 1 <= mth <= 12:
+            return (y, mth)
+        d = parse_date(l.get("pDate"))
+        if d:
+            return (int(d[:4]), int(d[5:7]))
+        return None
+
+    def insert_rescue_customer(l, ccp_l):
+        """سجل زبون لحساب CCP حقيقي مقتطع منه مال ولم يوجد في ClientsLST.
+        الهوية رقم الحساب نفسه، والاسم كما ورد على سطر RETOUR."""
+        nm = strip_m_prefix(clean(l.get("pNom")))
+        parts = nm.split(" ", 1)
+        last = parts[0].strip() or f"حساب {ccp_l}"
+        first = parts[1].strip() if len(parts) > 1 else ""
+        note = ("[أُنشئ أثناء الترحيل] سطر RETOUR يتيمة مقتطع من حساب CCP غير مسجّل "
+                "في ClientsLST — أُنشئ السجل بالحساب الحقيقي لنقل المبلغ")
+        cur.execute(
+            build_insert("customers", CUSTOMER_COLS,
+                         {"phone": "NULL", "address": "NULL", "is_active": "1",
+                          "deleted_at": "NULL", "version": "1", "device_id": "NULL"}),
+            (new_uuid(), store_id, first or "-", last, ccp_l, "00",
+             ccp_l.lstrip("0") or "0", note, ts, ts))
+        new_id = cur.lastrowid
+        existing_ccp[ccp_l] = new_id
+        ensure_meta(new_id, ccp_l, "00", f"{last} {first}".strip().upper(),
+                    cfg["default_jour"])
+        issue_cat("حساب RETOUR غير مسجّل — أُنشئ له زبون", ccp_l, nm,
+                  "سطر RETOUR يتيمة مقتطع من حساب غير موجود في ClientsLST — "
+                  "أُنشئ السجل بالحساب الحقيقي؛ راجعه وادمجه إن كان لزبون معروف")
+        return new_id
+
+    n_orphan_lines = len(lines_bad_ref) + sum(len(v) for v in lines_by_doss.values())
+    rescue = Counter()
+    rescue_money = 0.0
+    if n_orphan_lines:
+        cat_id_r = shared["cat_ids"][cfg["code"]]
+        orphan_lines = []
+        for l in lines_bad_ref:
+            l["_reason"] = f"مرجع الدوسييه تالف '{clean(l.get('pDoss'))}'"
+            orphan_lines.append(l)
+        for dref, lines_d in lines_by_doss.items():
+            if dref not in processed_drefs:
+                why = (f"الدوسييه {dref[0]}/{dref[1]} غير موجود في AchatsLST "
+                       "(أو مكرر لنفس الزبون)")
+            elif len(dref_clients.get(dref, ())) > 1:
+                why = (f"الدوسييه {dref[0]}/{dref[1]} مشترك بين عدة زبائن "
+                       "وpCCP لم يطابق أياً منهم")
+            else:
+                why = f"الدوسييه {dref[0]}/{dref[1]} لم يُلحق بعقد"
             for l in lines_d:
-                issue_cat("سطر RETOUR بلا مطابقة زبون — لم يُنقل", clean(l.get("IDTextLIG")),
-                          strip_m_prefix(clean(l.get("pNom"))),
-                          f"الدوسييه {dref[0]}/{dref[1]} له عدة سجلات بزبائن مختلفين "
-                          "وpCCP لا يطابق أياً منها")
+                l["_reason"] = why
+                orphan_lines.append(l)
+        lines_by_doss.clear()
+        lines_bad_ref.clear()
+
+        for ridx, l in enumerate(orphan_lines):
+            ident = clean(l.get("IDTextLIG"))
+            nm_l = strip_m_prefix(clean(l.get("pNom")))
+            raw_doss_l = clean(l.get("pDoss"))
+            ccp_l = norm_ccp(ccp_digits(l.get("pCCP")))
+            etat = inum(l.get("EtatX"), -1)
+            status = ETAT_STATUS.get(etat, "rejected")
+            amt = num(l.get("pMnt"))
+            reason = l["_reason"]
+            poste = clean(l.get("pFich")) or None
+            pdate = parse_date(l.get("pDate"))
+            ym = l.get("_ym") or line_ym(l)
+            if ym and not (1990 <= ym[0] <= 2100):
+                ym = None
+            etat_txt = ETAT_TXT.get(etat, f"كود {etat}")
+
+            cust_id = existing_ccp.get(ccp_l) if ccp_l else None
+            if cust_id is None and ccp_l and etat == 0 and amt > 0:
+                # المال مقتطع فعلاً وحسابه غير موجود في ClientsLST:
+                # يُنشأ سجل زبون بالحساب الحقيقي حتى لا يُفقد المبلغ
+                cust_id = insert_rescue_customer(l, ccp_l)
+            if cust_id is None:
+                rescue["بحساب غير معروف — لم يُنقل"] += 1
+                issue_cat("سطر RETOUR يتيم بحساب غير معروف — لم يُنقل",
+                          ident or ccp_l or "؟", nm_l,
+                          f"{reason} | pCCP='{clean(l.get('pCCP'))}' لا يطابق أي زبون"
+                          + (f" | الحالة {etat_txt} بلا مبلغ" if etat != 0 else ""))
+                continue
+            if cust_id not in cust_meta:
+                r = cur.execute("SELECT ccp, ccp_key, last_name, first_name"
+                                " FROM customers WHERE id=?", (cust_id,)).fetchone()
+                ensure_meta(cust_id, r[0], r[1] or "00",
+                            f"{r[2] or ''} {r[3] or ''}".strip().upper() or "زبون",
+                            cfg["default_jour"])
+            info = cust_meta[cust_id]
+
+            # عقد الزبون بنفس تسلسل مرجع السطر — المطابقة بالحساب + التسلسل
+            attach = None
+            seq_m = re.match(r"^\s*(\d+)", raw_doss_l)
+            if seq_m:
+                rows_c = cur.execute(
+                    """SELECT ci.id, ci.jour_prel, ci.amount, ci.reference,
+                              ci.ddebut, ci.dfin, c.id, c.year
+                       FROM contracts c JOIN contract_items ci ON ci.contract_id = c.id
+                       WHERE c.store_id=? AND c.customer_id=? AND c.sequence=?
+                         AND ci.category_id=?
+                         AND c.deleted_at IS NULL AND ci.deleted_at IS NULL""",
+                    (store_id, cust_id, int(seq_m.group(1)), cat_id_r)).fetchall()
+                cands = list(rows_c)
+                if len(cands) > 1 and ym:
+                    idx_l = ym_index(*ym)
+                    span = [r for r in cands
+                            if r[4] and r[5]
+                            and ym_index(int(str(r[4])[:4]), int(str(r[4])[5:7])) <= idx_l
+                            <= ym_index(int(str(r[5])[:4]), int(str(r[5])[5:7]))]
+                    if span:
+                        cands = span
+                if len(cands) == 1:
+                    attach = cands[0]
+
+            if attach is None or ym is None:
+                if etat == 0 and amt > 0:
+                    # بلا عقد مطابق: المبلغ المقتطع يُودع دفعة نقدية على صاحب الحساب
+                    receipt = f"RT{cfg['code']}-{ident or f'N{ridx}'}"
+                    if cur.execute("SELECT 1 FROM payments WHERE store_id=?"
+                                   " AND receipt_number=?", (store_id, receipt)).fetchone():
+                        rescue["وصل مكرر — لم يُنقل"] += 1
+                        issue_cat("سطر RETOUR يتيم — وصل مكرر لم يُنقل", receipt, nm_l, reason)
+                        continue
+                    pay_date = pdate or (due_str(ym[0], ym[1], cfg["default_jour"])
+                                         if ym else ts[:10])
+                    pay_note = (f"{cat_label} | سطر RETOUR يتيمة نُقلت بالحساب CCP {ccp_l} | "
+                                f"{reason} | {clean(l.get('pFich'))} | {nm_l}").strip(" |")
+                    cur.execute(
+                        build_insert("payments", PAYMENT_COLS,
+                                     {"contract_item_id": "NULL", "installment_id": "NULL",
+                                      "deleted_at": "NULL", "version": "1", "device_id": "NULL"}),
+                        (new_uuid(), store_id, cust_id, round(amt, 2), args.reg_method,
+                         pay_date, receipt, pay_note, shared["mig_id"],
+                         f"{pay_date} 12:00:00", f"{pay_date} 12:00:00"))
+                    rescue["دفعة نقدية عبر CCP"] += 1
+                    rescue_money += amt
+                    issue_cat("سطر RETOUR يتيم — أُودع مبلغه دفعة نقدية عبر CCP",
+                              ident or receipt, nm_l,
+                              f"{reason} | pCCP={ccp_l} | شهر {fmt_ym(*ym) if ym else '؟'} "
+                              f"مبلغ {amt:g} — لا عقد لزبون الحساب بنفس تسلسل المرجع")
+                elif etat == 0:
+                    rescue["مقتطع بلا مبلغ — لم يُنقل"] += 1
+                    issue_cat("سطر RETOUR يتيم مقتطع بلا مبلغ — لم يُنقل", ident, nm_l,
+                              f"{reason} | pMnt='{clean(l.get('pMnt'))}'")
+                else:
+                    rescue[f"بلا عقد ({etat_txt}) — لم يُنقل"] += 1
+                    issue_cat("سطر RETOUR يتيم بلا عقد مطابق — لم يُنقل", ident, nm_l,
+                              f"{reason} | pCCP={ccp_l} | الحالة {etat_txt} — بلا مال يُنقل")
+                continue
+
+            # --- ربط السطر بعقد الزبون: قسط الشهر موجود → يُحدَّث بدليل البنك
+            item_id, jour_i, amount_i, ref_i, ddebut_i, dfin_i, contract_id, cyear = attach
+            jour_i = jour_i if jour_i and 1 <= int(jour_i) <= 31 else cfg["default_jour"]
+            row = cur.execute(
+                "SELECT id, status, amount, due_year, due_month FROM installments"
+                " WHERE contract_item_id=? AND deleted_at IS NULL"
+                " AND due_year=? AND due_month=? ORDER BY sort_order LIMIT 1",
+                (item_id, ym[0], ym[1])).fetchone()
+            if row:
+                rid, rstatus, ramount, ry, rm = row
+                if rstatus in ("deducted", "manual_paid", "split"):
+                    # المال مسجّل مسبقاً على هذا القسط — تجنب الحساب المزدوج
+                    rescue["مكرر — القسط مسجّل مسبقاً"] += 1
+                    issue_cat("سطر RETOUR يتيم مكرر — القسط مسجّل مسبقاً", ident, nm_l,
+                              f"{reason} | شهر {fmt_ym(*ym)} مبلغ {amt:g} — حالته الحالية "
+                              f"{STATUS_AR.get(rstatus, rstatus)} ولم تُمَس")
+                else:
+                    new_amt = amt if amt > 0 else ramount
+                    cur.execute(
+                        "UPDATE installments SET status=?, amount=?, poste_reference=?,"
+                        " processed_date=?, updated_at=?, version=version+1 WHERE id=?",
+                        (status, round(new_amt, 2), poste, pdate, ts, rid))
+                    mstat_o = monthly[(ry, rm)][rstatus]
+                    mstat_o[0] -= 1
+                    mstat_o[1] -= ramount or 0
+                    mstat_n = monthly[(ym[0], ym[1])][status]
+                    mstat_n[0] += 1
+                    mstat_n[1] += new_amt
+                    if rstatus in OWED_STATUSES:
+                        shared["owed_by_cust"][cust_id] = \
+                            shared["owed_by_cust"].get(cust_id, 0.0) - (ramount or 0)
+                    if status in OWED_STATUSES:
+                        shared["owed_by_cust"][cust_id] = \
+                            shared["owed_by_cust"].get(cust_id, 0.0) + new_amt
+                    rescue["رُبط بقسط عقد الزبون"] += 1
+                    issue_cat("سطر RETOUR يتيم رُبط بقسط عقد الزبون عبر CCP", ident, nm_l,
+                              f"{reason} | pCCP={ccp_l} | شهر {fmt_ym(*ym)} مبلغ {new_amt:g} "
+                              f"— الحالة {etat_txt} (كانت {STATUS_AR.get(rstatus, rstatus)})")
+            else:
+                # شهر خارج خطة العقد: قسط إضافي يحمل دليل البنك كما هو
+                sort_i = (cur.execute(
+                    "SELECT COALESCE(MAX(sort_order),0) FROM installments"
+                    " WHERE contract_item_id=?", (item_id,)).fetchone()[0]) + 1
+                due_i = due_str(ym[0], ym[1], jour_i)
+                ins_amt = amt if amt > 0 else amount_i
+                cur.execute(
+                    build_insert("installments",
+                                 ["uuid", "store_id", "contract_item_id", "contract_id",
+                                  "customer_id", "customer_ccp_snapshot",
+                                  "customer_ccp_key_snapshot", "customer_name_snapshot",
+                                  "amount", "reference", "jour_prel", "sort_order",
+                                  "due_date", "due_month", "due_year", "status",
+                                  "poste_reference", "processed_at", "processed_date",
+                                  "created_at", "updated_at", "deleted_at", "version",
+                                  "device_id"],
+                                 {"processed_at": "NULL", "deleted_at": "NULL",
+                                  "version": "1", "device_id": "NULL"}),
+                    (new_uuid(), store_id, item_id, contract_id, cust_id,
+                     info["ccp"], info["key"], info["name"], round(ins_amt, 2),
+                     ref_i, jour_i, sort_i, due_i, ym[1], ym[0],
+                     status, poste, pdate, ts, ts))
+                mstat_n = monthly[(ym[0], ym[1])][status]
+                mstat_n[0] += 1
+                mstat_n[1] += ins_amt
+                if status in OWED_STATUSES:
+                    shared["owed_by_cust"][cust_id] = \
+                        shared["owed_by_cust"].get(cust_id, 0.0) + ins_amt
+                rescue["قسط إضافي لعقد الزبون"] += 1
+                issue_cat("سطر RETOUR يتيم — أُضيف قسطاً لعقد الزبون عبر CCP", ident, nm_l,
+                          f"{reason} | pCCP={ccp_l} | شهر {fmt_ym(*ym)} مبلغ {ins_amt:g} "
+                          f"— الحالة {etat_txt}")
+
+    if n_orphan_lines:
+        print(f"  إنقاذ أسطر RETOUR يتيمة عبر CCP: {n_orphan_lines} سطر — "
+              + " | ".join(f"{k}={v}" for k, v in sorted(rescue.items()))
+              + (f" | مبلغ الأدعة النقدية: {rescue_money:g} دج" if rescue_money else ""))
 
     # ================================================================
-    # 5) مطابقة المتبقيات على مستوى الزبون
+    # 6) مطابقة المتبقيات على مستوى الزبون
     # ================================================================
     n_bal = 0
     for c in clients:
@@ -1458,6 +1686,8 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     return {"customers": n_customers, "contracts": n_contracts,
             "items": n_items, "installments": n_install,
             "payments_cash": len(cash_rows) + n_orphan_pay,
+            "rescued_lines": n_orphan_lines,
+            "rescue_detail": dict(rescue),
             "statuses": dict(status_counter)}
 
 
@@ -1734,8 +1964,11 @@ def main():
 
     # ---------------------------------------------------------------- الملخص
     for code, r in results.items():
+        rescued = r.get("rescued_lines", 0)
         print(f"\nفئة {code}: عقود={r['contracts']} بنود={r['items']} "
-              f"أقساط={r['installments']} | حالات: "
+              f"أقساط={r['installments']}"
+              + (f" | إنقاذ أسطر RETOUR يتيمة عبر CCP: {rescued}" if rescued else "")
+              + " | حالات: "
               + " | ".join(f"{STATUS_AR[k]}={v}" for k, v in sorted(r["statuses"].items())))
     print(f"\nملاحظات التقرير: {len(shared['all_issues'])} | "
           f"فروقات متبقيات: {len(shared['all_balances'])}")
