@@ -647,4 +647,1089 @@ def fix_only_main(args):
     print(f"تقرير الإصلاح: {args.fix_report}")
 
 
-# ===__PART2__===
+# ================================================================
+# استيراد فئة واحدة كاملة (زبائن + عقود + أقساط + دفعات)
+# ================================================================
+def import_category(cur, args, cfg, store_id, shared, ts):
+    """يحوّل مجلد فئة واحدة (NewF10-xml أو NewF30-xml) إلى القاعدة.
+
+    shared — حالة مشتركة بين الفئتين داخل نفس المعاملة:
+      existing_ccp  : dict ccp -> customer_id — معيار الهوية الوحيد عند الإدخال
+      cust_meta     : dict customer_id -> {ccp, key, name} (لـ snapshots الأقساط)
+      merge_notes   : dict customer_id -> [أسطر ملاحظات إضافية للدفع في نهاية الفئة]
+      alt_names     : dict customer_id -> set أسماء أخرى مسجلة على نفس الحساب
+      all_issues    : قائمة تقرير الملاحظات المشترك (مع عمود الفئة)
+      all_balances  : قائمة مطابقة المتبقيات المشتركة
+      monthly       : dict فئة -> إحصاء شهري
+      years_seen    : dict سنة -> أعلى تسلسل فئة 10 (لعدادات المراجع)
+    """
+    cat_label = f"فئة {cfg['code']}"
+    src = Path(args.src) / cfg["folder"]
+    all_issues = shared["all_issues"]
+    monthly = shared["monthly"][cat_label]
+
+    def issue_cat(kind, ident, name, detail):
+        issue(all_issues, cat_label, kind, ident, name, detail)
+
+    print(f"\n--- {cat_label} ({cfg['folder']}) ---")
+    clients = load_xml(src / "ClientsLST.xml")
+    achats = load_xml(src / "AchatsLST.xml")
+    lignes = load_xml(src / "TextLIG.xml")
+    reglements = load_xml(src / "ReglementLST.xml")
+    articles = load_xml(src / "ArticlesLST.xml") if (src / "ArticlesLST.xml").exists() else []
+    ligne_achat = load_xml(src / "LigneAchat.xml") if (src / "LigneAchat.xml").exists() else []
+    print(f"  زبائن={len(clients)} دوسييهات={len(achats)} "
+          f"أسطر RETOUR={len(lignes)} دفعات={len(reglements)}"
+          + (f" أجهزة={len(articles)} أسطر أجهزة={len(ligne_achat)}"
+             if articles or ligne_achat else ""))
+
+    # ---- أسماء الأجهزة (اختياري): دوسييه -> اسم/أسماء المقال
+    art_name = {}
+    for a in articles:
+        aid = clean(a.get("IDArticles"))
+        if aid:
+            art_name[aid] = clean(a.get("Libelle"))
+    dossier_articles = defaultdict(list)
+    for la in ligne_achat:
+        keys = {k.upper(): k for k in la.keys()}
+        dos_key = keys.get("IDACHATSLST") or keys.get("IDACHATS")
+        art_key = keys.get("IDARTICLES") or keys.get("IDARTICLE")
+        if dos_key and art_key:
+            dref = parse_dossier(clean(la[dos_key]))
+            aid = clean(la[art_key])
+            if dref and aid in art_name and art_name[aid] not in dossier_articles[dref]:
+                dossier_articles[dref].append(art_name[aid])
+
+    existing_ccp = shared["existing_ccp"]
+    cust_meta = shared["cust_meta"]
+    merge_notes = shared["merge_notes"]
+    cust_by_id = {}          # IDClients القديم -> customer_id (خاصة بهذه الفئة)
+
+    # ================================================================
+    # 1) الزبائن — ClientsLST (الهوية = CCP الحقيقي فقط، الاسم ليس معياراً)
+    # ================================================================
+    def ensure_meta(cust_id, ccp, key, name, jour):
+        if cust_id not in cust_meta:
+            cust_meta[cust_id] = {"ccp": ccp, "key": key, "name": name}
+        m = cust_meta[cust_id]
+        m.setdefault("jour_by_cat", {})[cfg["code"]] = \
+            jour if 1 <= jour <= 31 else cfg["default_jour"]
+        return m
+
+    def insert_placeholder_customer(client_id, reason):
+        """زبون شكلي لسجل مفقود — رقم CCP شكلي بمساحة الفئة فلا يختلط عبر الفئات."""
+        digits = f"8{cfg['ph_digit']}{int(client_id or 0) % 100000000:08d}"
+        while digits in existing_ccp:
+            digits = str(int(digits) + 1)[:10]
+        cur.execute(
+            build_insert("customers", CUSTOMER_COLS,
+                         {"phone": "NULL", "address": "NULL", "is_active": "1",
+                          "deleted_at": "NULL", "version": "1", "device_id": "NULL"}),
+            (new_uuid(), store_id, "-", f"زبون قديم #{client_id}",
+             digits, "00", digits.lstrip("0") or "0", reason, ts, ts))
+        cust_id = cur.lastrowid
+        existing_ccp[digits] = cust_id
+        ensure_meta(cust_id, digits, "00", f"زبون قديم #{client_id}", cfg["default_jour"])
+        return cust_id
+
+    for c in sorted(clients, key=lambda r: inum(r.get("IDClients"))):
+        cid = str(inum(c.get("IDClients")))
+        if cid in cust_by_id:
+            continue
+        last = clean(c.get("NomCliFR"))
+        first = clean(c.get("PrenCliFR"))
+        full = clean(c.get("NomPrenomFR")) or f"{last} {first}".strip()
+        if not last and not first:
+            nm = strip_m_prefix(full)
+            parts = nm.split(" ", 1)
+            last = parts[0]
+            first = parts[1] if len(parts) > 1 else ""
+        if not (last or first):
+            issue_cat("زبون بلا اسم", cid, "", "وُضع 'زبون قديم' — يلزم تصحيحه يدوياً")
+            last, first = f"زبون قديم {cid}", ""
+
+        digits = ccp_digits(c.get("CCPClient"))
+        if not digits:
+            # زبون بلا CCP: رقم شكلي فريد بمساحة الفئة حتى لا ينكسر التفرد أو يختلط
+            digits = f"9{cfg['ph_digit']}{int(cid) % 100000000:08d}"
+            while digits in existing_ccp:
+                digits = str(int(digits) + 1)[:10]
+            issue_cat("زبون بلا CCP", cid, full,
+                      f"أُسند له رقم شكلي {digits} (مساحة فئة {cfg['code']})")
+        ccp = norm_ccp(digits)
+
+        state_code = inum(c.get("CodeFamEtatCli"), -1)
+        jour = inum(c.get("JrePrelev"))
+        old_rest = num(c.get("TotalReste"))
+        old_solde = num(c.get("TotalSolde"))
+
+        notes_lines = [
+            f"[فئة {cfg['code']}] حالة الزبون في النظام القديم: "
+            + (ETAT_TXT.get(state_code, f"كود {state_code}") if state_code >= 0
+               else "غير معروفة"),
+            f"[فئة {cfg['code']}] أرصدة النظام القديم: متبقي={old_rest:g} رصيد={old_solde:g}",
+        ]
+        if clean(c.get("NomCliAR")) or clean(c.get("PrenCliAR")):
+            notes_lines.append(f"[فئة {cfg['code']}] الاسم بالعربية: "
+                               + clean(c.get("NomCliAR")) + " " + clean(c.get("PrenCliAR")))
+        if clean(c.get("Mail")):
+            notes_lines.append(f"[فئة {cfg['code']}] بريد: {clean(c.get('Mail'))}")
+        if clean(c.get("CNINum")):
+            cin_d = parse_date(c.get("CNIDate")) or ""
+            notes_lines.append(f"[فئة {cfg['code']}] بطاقة تعريف: {clean(c.get('CNINum'))}"
+                               + (f" — {clean(c.get('CNILieu'))}" if clean(c.get("CNILieu")) else "")
+                               + (f" — {cin_d}" if cin_d else ""))
+
+        if ccp in existing_ccp:
+            # نفس CCP = نفس الشخص — الهوية هي الحساب لا الاسم: عقود الفئتين
+            # تتجمع تحت سجل زبون واحد باحد الأسماء المسجلة عليه، وكل عقد
+            # يحتفظ بفئته عبر category_id فلا يحدث اختلاط. الأسماء الأخرى
+            # لنفس الحساب تُحفظ كلها في ملاحظات الزبون بدل إنشاء سجلات جديدة.
+            tgt = existing_ccp[ccp]
+            cust_by_id[cid] = tgt
+            if tgt not in cust_meta:
+                r = cur.execute("SELECT ccp, ccp_key, last_name, first_name"
+                                " FROM customers WHERE id=?", (tgt,)).fetchone()
+                ensure_meta(tgt, r[0], r[1] or "00",
+                            f"{r[2] or ''} {r[3] or ''}".strip().upper() or "زبون", jour)
+            merge_notes.setdefault(tgt, []).extend(notes_lines)
+            tgt_name = (cust_meta.get(tgt) or {}).get("name") or ""
+            nm_u = full.strip().upper()
+            if nm_u and nm_u != tgt_name.strip().upper():
+                shared["alt_names"].setdefault(tgt, set()).add(full.strip())
+            issue_cat("CCP مكرر — دُمج", cid, full,
+                      "نفس CCP بين سجلين (فئة أخرى أو سابق) — دُمج بالحساب بغضّ النظر عن الاسم؛ "
+                      "السجل الواحد يبقى باحد الأسماء والباقي في الملاحظات")
+            continue
+
+        key = ccp_digits(c.get("CCPCle")).zfill(2) or "00"
+        created = parse_date(c.get("CreerLe")) or ts[:10]
+        created_at = f"{created} 12:00:00"
+        cur.execute(
+            build_insert("customers", CUSTOMER_COLS,
+                         {"is_active": "1", "deleted_at": "NULL",
+                          "version": "1", "device_id": "NULL"}),
+            (new_uuid(), store_id, first or "-", last, ccp, key,
+             digits.lstrip("0") or "0",
+             clean(c.get("Tel")) or None, clean(c.get("Adresse")) or None,
+             " | ".join(notes_lines), created_at, created_at))
+        cust_id = cur.lastrowid
+        existing_ccp[ccp] = cust_id
+        cust_by_id[cid] = cust_id
+        ensure_meta(cust_id, ccp, key, f"{last} {first}".strip().upper(), jour)
+
+    # ملاحظات الدمج — تُلحق بسجل الزبون الموحّد
+    for tgt, lines in merge_notes.items():
+        cur.execute("UPDATE customers SET notes=COALESCE(notes,'') || ' | ' || ?,"
+                    " updated_at=?, version=version+1 WHERE id=?",
+                    (" | ".join(lines), ts, tgt))
+    merge_notes.clear()
+    n_customers = len(cust_by_id)
+    print(f"  زبائن متوفرون بعد الربط: {n_customers} (من {len(clients)} سجل)")
+
+    # ================================================================
+    # 2) تجميع أسطر RETOUR والدفعات حسب الدوسييه
+    # ================================================================
+    lines_by_doss = defaultdict(list)
+    for l in lignes:
+        dref = parse_dossier(clean(l.get("pDoss")))
+        if not dref or dref[1] < 1990 or dref[1] > 2100 or dref[0] <= 0:
+            issue_cat("سطر RETOUR بمرجع غير صالح", clean(l.get("IDTextLIG")),
+                      strip_m_prefix(clean(l.get("pNom"))),
+                      f"pDoss='{clean(l.get('pDoss'))}' — تجاهل")
+            continue
+        l["_ym"] = None
+        y, mth = inum(l.get("AnneeX"), 0), inum(l.get("MoisX"), 0)
+        if y >= 2000 and 1 <= mth <= 12:
+            l["_ym"] = (y, mth)
+        else:
+            d = parse_date(l.get("pDate"))
+            if d:
+                l["_ym"] = (int(d[:4]), int(d[5:7]))
+        lines_by_doss[dref].append(l)
+
+    regs_by_doss = defaultdict(list)
+    regs_no_doss = []
+    for g in reglements:
+        dref = parse_dossier(clean(g.get("DossierAchat")))
+        y, mth = inum(g.get("AnneeX"), 0), inum(g.get("MoisX"), 0)
+        g["_ym"] = (y, mth) if (y >= 2000 and 1 <= mth <= 12) else None
+        g["_date"] = parse_date(g.get("DateReg"))
+        if dref and 1990 <= dref[1] <= 2100 and dref[0] > 0:
+            regs_by_doss[dref].append(g)
+        else:
+            regs_no_doss.append(g)
+
+    all_drefs = set()
+    for a in achats:
+        d = parse_dossier(clean(a.get("DossierAchat")))
+        if d:
+            all_drefs.add(d)
+
+    # ================================================================
+    # 3) العقود والبنود والأقساط — AchatsLST (بلا أي تخطي بسبب التعارض)
+    # ================================================================
+    def free_sequence(year, seq):
+        """يرجع أول تسلسل غير مستخدم في هذه السنة: seq ثم +100000 ثم +200000...
+        هكذا لا يُتخطى أي دوسييه بسبب تعارض المراجع بين الفئتين أو مع القاعدة."""
+        attempt = seq
+        for _ in range(1000):
+            if not cur.execute(
+                    "SELECT 1 FROM contracts WHERE store_id=? AND year=? AND sequence=?",
+                    (store_id, year, attempt)).fetchone():
+                return attempt
+            attempt += SEQ_NS
+        sys.exit(f"تعارض مراجع لا يُحل في السنة {year} (تسلسل يبدأ من {seq}) — "
+                 "أعد التحويل بـ --replace لمسح بيانات الاستيراد القديمة")
+
+    seen_doss = set()
+    processed_drefs = set()
+    n_contracts = n_items = n_install = 0
+    status_counter = Counter()
+    shifted_contracts = []
+
+    for a in sorted(achats, key=lambda r: inum(r.get("IDAchatsLST"))):
+        raw_doss = clean(a.get("DossierAchat"))
+        dref = parse_dossier(raw_doss)
+        if not dref:
+            # دوسييه بلا مرجع صالح: نستنتج مرجعاً من الرقم الداخلي وتاريخ البيع
+            # كي لا يُفقد السجل — يُعلَّم في التقرير للمراجعة.
+            seq_fb = inum(a.get("IDAchatsLST")) or 0
+            year_fb = inum(a.get("AnneeX")) or (parse_date(a.get("DateAchats")) or f"{ts[:4]}-01-01")
+            year_fb = int(str(year_fb)[:4]) if isinstance(year_fb, str) else year_fb
+            year_fb = san_year(year_fb, int(ts[:4]))
+            if seq_fb <= 0:
+                issue_cat("دوسييه بمرجع غير صالح", clean(a.get("IDAchatsLST")), "",
+                          f"DossierAchat='{raw_doss}' — لا يمكن استنتاج مرجع، تجاهل")
+                continue
+            dref = (seq_fb, year_fb)
+            issue_cat("مرجع دوسييه مُستنتج", seq_fb, f"{seq_fb}/{year_fb}",
+                      f"DossierAchat='{raw_doss}' فارغ/غير صالح — استُنتج من IDAchatsLST والتاريخ")
+            raw_doss = f"{dref[0]}/{dref[1]}"
+        seq, year = dref
+        if dref in seen_doss:
+            issue_cat("دوسييه مكرر في المصدر", seq, f"{seq}/{year}",
+                      f"IDAchatsLST={clean(a.get('IDAchatsLST'))} — أُبقي الأول وتجاهل هذا")
+            continue
+        seen_doss.add(dref)
+
+        # المساحة الداخلية لكل فئة: فئة 30 دائماً +100000 (لا تعارض مع فئة 10 أبداً)،
+        # وفئة 10 تحتفظ بمرجعها، وإن اصطدم بمرجع موجود تُبحث له أول مساحة حرة.
+        if cfg["seq_shift"]:
+            eff_seq = seq + cfg["seq_shift"]
+            if cur.execute("SELECT 1 FROM contracts WHERE store_id=? AND year=? AND sequence=?",
+                           (store_id, year, eff_seq)).fetchone():
+                eff_seq = free_sequence(year, eff_seq)
+        else:
+            eff_seq = free_sequence(year, seq)
+        if eff_seq != seq:
+            shifted_contracts.append((seq, year, eff_seq))
+
+        client_id = str(inum(a.get("IDClients")))
+        cust_id = cust_by_id.get(client_id)
+        if cust_id is None:
+            cust_id = insert_placeholder_customer(
+                client_id,
+                f"أُنشئ آلياً أثناء الترحيل ({cat_label}): الدوسييه {seq}/{year} "
+                "يشير لزبون غير موجود في ClientsLST")
+            cust_by_id[client_id] = cust_id
+            issue_cat("زبون مفقود أُنشئ شكلياً", client_id, "",
+                      f"الدوسييه {seq}/{year} يشير إلى زبون غير موجود في ClientsLST")
+
+        if cust_id not in cust_meta:
+            r = cur.execute("SELECT ccp, ccp_key, last_name, first_name"
+                            " FROM customers WHERE id=?", (cust_id,)).fetchone()
+            ensure_meta(cust_id, r[0], r[1] or "00",
+                        f"{r[2] or ''} {r[3] or ''}".strip().upper() or "زبون",
+                        cfg["default_jour"])
+        info = cust_meta[cust_id]
+        date_achat = parse_date(a.get("DateAchats")) or ts[:10]
+        created_at = f"{date_achat} 12:00:00"
+        total_achat = num(a.get("TotalAchat"))
+        old_rest = num(a.get("TotalReste"))
+        remarque = clean(a.get("Remarque"))
+
+        lines = sorted(lines_by_doss.get(dref, []),
+                       key=lambda l: (l["_ym"] or (9999, 12),
+                                      parse_date(l.get("pDate")) or "9999"))
+        regs = sorted(regs_by_doss.get(dref, []),
+                      key=lambda g: (g["_date"] or "9999", inum(g.get("IDReglement"))))
+
+        # --- معطيات الخطة
+        nb_ini = inum(a.get("NbEchINI"))
+        mnt = num(a.get("MntPrelev"))
+        ddebut = parse_date(a.get("DateDebut"))
+        dfin_old = parse_date(a.get("DateFin"))
+        jour = inum(a.get("JrePrelev")) or info["jour_by_cat"].get(cfg["code"], cfg["default_jour"])
+        if not 1 <= jour <= 31:
+            jour = cfg["default_jour"]
+        nb_avn = inum(a.get("NBEchAVN"))
+        nb_reg_ct = inum(a.get("NBEchREG"))
+        if nb_reg_ct > 9000:      # قيمة فاسدة مثل 65534 في القاعدة القديمة
+            nb_reg_ct = 0
+
+        art_names = dossier_articles.get(dref, [])
+        product_name = (" + ".join(art_names)[:200] if art_names
+                        else f"جهاز مبيع بالأقساط — دوسييه {seq}/{year}")
+
+        plan_mode = None
+        slots = []   # dict: sort,y,m,due,status,amount,line,reg,note
+
+        if nb_ini > 0 and (mnt > 0 or lines or total_achat > 0):
+            plan_mode = "plan"
+            if mnt <= 0:
+                amts = [num(l.get("pMnt")) for l in lines if num(l.get("pMnt")) > 0]
+                mnt = Counter(amts).most_common(1)[0][0] if amts else (
+                    round(total_achat / nb_ini, 2) if total_achat > 0 else 0)
+            if ddebut is None:
+                if lines and lines[0]["_ym"]:
+                    y0, m0 = lines[0]["_ym"]
+                    ddebut = due_str(y0, m0, jour)
+                else:
+                    ddebut = date_achat
+            y0, m0 = int(ddebut[:4]), int(ddebut[5:7])
+            if y0 != san_year(y0, year):
+                issue_cat("سنة بداية مستحيلة", seq, f"{seq}/{year}",
+                          f"DateDebut={ddebut} — اعتُمدت سنة الدوسييه {year} بنفس الشهور")
+                y0 = san_year(y0, year)
+            for k in range(nb_ini):
+                y2, m2 = add_months_ym(y0, m0, k)
+                slots.append({"sort": k + 1, "y": y2, "m": m2,
+                              "due": due_str(y2, m2, jour), "status": None,
+                              "amount": None, "line": None, "reg": None, "note": ""})
+            if dfin_old:
+                span = (int(dfin_old[:4]) * 12 + int(dfin_old[5:7])) - (y0 * 12 + m0) + 1
+                if span != nb_ini:
+                    issue_cat("عدد الأقساط لا يطابق الفترة", seq, f"{seq}/{year}",
+                              f"NbEchINI={nb_ini} بينما الفترة {ddebut}..{dfin_old} = {span} شهر — اعتُمد NbEchINI")
+        elif mnt > 0 and total_achat >= mnt and inum(a.get("NbEchINI")) == 0:
+            plan_mode = "plan"
+            nb_ini = min(int(round(total_achat / mnt)), 120)
+            if ddebut is None:
+                ddebut = date_achat
+            y0, m0 = int(ddebut[:4]), int(ddebut[5:7])
+            if y0 != san_year(y0, year):
+                issue_cat("سنة بداية مستحيلة", seq, f"{seq}/{year}",
+                          f"DateDebut={ddebut} — اعتُمدت سنة الدوسييه {year} بنفس الشهور")
+                y0 = san_year(y0, year)
+            for k in range(nb_ini):
+                y2, m2 = add_months_ym(y0, m0, k)
+                slots.append({"sort": k + 1, "y": y2, "m": m2,
+                              "due": due_str(y2, m2, jour), "status": None,
+                              "amount": None, "line": None, "reg": None, "note": ""})
+        elif lines:
+            plan_mode = "lines"      # بلا خطة: الأسطر هي الحقيقة
+            mnt = num(a.get("MntPrelev"))
+            if mnt <= 0:
+                amts = [num(l.get("pMnt")) for l in lines if num(l.get("pMnt")) > 0]
+                mnt = Counter(amts).most_common(1)[0][0] if amts else 0
+            for i, l in enumerate(lines):
+                if l["_ym"]:
+                    y2, m2 = l["_ym"]
+                else:
+                    d = parse_date(l.get("pDate")) or date_achat
+                    y2, m2 = int(d[:4]), int(d[5:7])
+                if y2 != san_year(y2, year):
+                    issue_cat("سنة سطر RETOUR مستحيلة", seq, f"{seq}/{year}",
+                              f"شهر {l['_ym']} — اعتُمدت سنة الدوسييه {year}")
+                    y2 = san_year(y2, year)
+                slots.append({"sort": i + 1, "y": y2, "m": m2,
+                              "due": due_str(y2, m2, jour), "status": None,
+                              "amount": None, "line": l, "reg": None, "note": ""})
+        else:
+            plan_mode = "single"
+            mnt = mnt if mnt > 0 else total_achat
+            ys = san_year(int(date_achat[:4]), year)
+            slots.append({"sort": 1, "y": ys, "m": int(date_achat[5:7]),
+                          "due": due_str(ys, int(date_achat[5:7]), jour),
+                          "status": None, "amount": None, "line": None, "reg": None,
+                          "note": ""})
+            if nb_ini > 1:
+                issue_cat("دوسييه بعدد أقساط بلا خطة صالحة", seq, f"{seq}/{year}",
+                          f"NbEchINI={nb_ini} بلا تواريخ/مبلغ — نُقل كدين واحد")
+
+        ddebut_iso = slots[0]["due"] if slots else date_achat
+        dfin = slots[-1]["due"] if slots else date_achat
+
+        # --- المرجع الظاهر: فئة 10 كما هي، فئة 30 ببادئة مميزة
+        visible_ref = f"{cfg['ref_prefix']}{raw_doss}"
+
+        # --- إدخال العقد والبند
+        status_c = "completed" if old_rest <= 0 else "active"
+        notes_c = remarque or None
+        if eff_seq != seq:
+            old_ref = raw_doss
+            notes_c = ((remarque + " | ") if remarque else "") + \
+                f"[{cat_label}] المرجع الأصلي: {old_ref} (المرجع الداخلي {eff_seq}/{year})"
+        cur.execute(
+            build_insert("contracts",
+                         ["store_id", "uuid", "customer_id", "year", "sequence",
+                          "status", "notes", "created_at", "updated_at",
+                          "deleted_at", "version", "device_id"],
+                         {"deleted_at": "NULL", "version": "1", "device_id": "NULL"}),
+            (store_id, new_uuid(), cust_id, year, eff_seq, status_c,
+             notes_c, created_at, created_at))
+        contract_id = cur.lastrowid
+        n_contracts += 1
+
+        cur.execute(
+            build_insert("contract_items",
+                         ["uuid", "store_id", "contract_id", "product_id", "category_id",
+                          "product_name_snapshot", "product_cost_price_snapshot",
+                          "selling_price", "amount", "nbr_echeance", "jour_prel",
+                          "ddebut", "dfin", "reference", "suffix", "status",
+                          "created_at", "updated_at", "deleted_at", "version", "device_id"],
+                         {"product_id": "NULL", "suffix": "1", "deleted_at": "NULL",
+                          "version": "1", "device_id": "NULL"}),
+            (new_uuid(), store_id, contract_id, shared["cat_ids"][cfg["code"]],
+             product_name, None, round(total_achat, 2), round(mnt, 2),
+             max(len(slots), 1), jour, ddebut_iso, dfin, visible_ref, status_c,
+             created_at, created_at))
+        item_id = cur.lastrowid
+        n_items += 1
+        processed_drefs.add(dref)
+        if not cfg["seq_shift"] and eff_seq == seq:
+            shared["years_seen"][year] = max(shared["years_seen"].get(year, 0), seq)
+
+        # --- ربط أسطر RETOUR بالأقساط
+        line_slot = {}
+        if plan_mode == "lines":
+            for s in slots:
+                if s["line"] is not None:
+                    line_slot[clean(s["line"].get("IDTextLIG"))] = s
+        else:
+            for l in lines:
+                target = None
+                if l["_ym"]:
+                    for s in slots:
+                        if s["line"] is None and s["status"] is None and (s["y"], s["m"]) == l["_ym"]:
+                            target = s
+                            break
+                if target is None:
+                    for s in slots:
+                        if s["line"] is None and s["status"] is None:
+                            target = s
+                            break
+                if target is None:
+                    last_y, last_m = (slots[-1]["y"], slots[-1]["m"]) if slots else (year, 1)
+                    y2, m2 = add_months_ym(last_y, last_m, 1)
+                    target = {"sort": len(slots) + 1, "y": y2, "m": m2,
+                              "due": due_str(y2, m2, jour), "status": None,
+                              "amount": None, "line": l, "reg": None,
+                              "note": "سطر RETOUR زائد عن الخطة"}
+                    slots.append(target)
+                    issue_cat("سطر RETOUR زائد عن الخطة", seq, f"{seq}/{year}",
+                              f"شهر {l['_ym']} مبلغ {num(l.get('pMnt')):g}")
+                else:
+                    target["line"] = l
+                line_slot[clean(l.get("IDTextLIG"))] = target
+
+        # --- ربط الدفعات بالأقساط
+        extra_cash = []
+        for g in regs:
+            tl = clean(g.get("IDTextLIG"))
+            target = None
+            if tl in line_slot:
+                target = line_slot[tl]
+            elif g["_ym"]:
+                for s in slots:
+                    if s["reg"] is None and s["line"] is None and s["status"] is None \
+                            and (s["y"], s["m"]) == g["_ym"]:
+                        target = s
+                        break
+            if target is None:
+                for s in slots:
+                    if s["reg"] is None and s["status"] is None:
+                        target = s
+                        break
+            if target is None:
+                last_y, last_m = slots[-1]["y"], slots[-1]["m"]
+                y2, m2 = add_months_ym(last_y, last_m, 1)
+                target = {"sort": len(slots) + 1, "y": y2, "m": m2,
+                          "due": due_str(y2, m2, jour), "status": None,
+                          "amount": None, "line": None, "reg": g,
+                          "note": "دفعة زائدة عن الخطة"}
+                slots.append(target)
+                issue_cat("دفعة زائدة عن الخطة", seq, f"{seq}/{year}",
+                          f"IDReglement={clean(g.get('IDReglement'))} مبلغ {num(g.get('Montant')):g}")
+            elif target["reg"] is None:
+                target["reg"] = g
+            else:
+                extra_cash.append((target, g))
+                issue_cat("دفعات متعددة على نفس القسط", seq, f"{seq}/{year}",
+                          f"IDReglement={clean(g.get('IDReglement'))}")
+
+        # --- تسمية الحالات من EtatX (أسطر RETOUR) والدفعات — هنا يُحلّ «معلق» الخاطئ
+        cash_rows = []
+        for s in slots:
+            if s["line"] is not None:
+                code = inum(s["line"].get("EtatX"), -1)
+                base = ETAT_STATUS.get(code)
+                if base is None:
+                    base = "rejected"
+                    issue_cat("كود حالة غير معروف", seq, f"{seq}/{year}",
+                              f"EtatX={code} في سطر {clean(s['line'].get('IDTextLIG'))} — اعتُبر مرفوضاً")
+                s["status"] = base
+                amt = num(s["line"].get("pMnt"))
+                s["amount"] = amt if amt > 0 else mnt
+                if s["reg"] is not None:
+                    if base == "deducted":
+                        reg_amt = num(s["reg"].get("Montant"))
+                        if abs(reg_amt - s["amount"]) > 0.01:
+                            issue_cat("مبلغ دفعة لا يطابق سطر مقتطع", seq, f"{seq}/{year}",
+                                      f"IDReglement={clean(s['reg'].get('IDReglement'))} "
+                                      f"دفعة={reg_amt:g} سطر={s['amount']:g}")
+                    else:
+                        s["status"] = "manual_paid"
+                        cash_rows.append((s, s["reg"]))
+            elif s["reg"] is not None:
+                code = inum(s["reg"].get("EtatX"), -1)
+                if code == 0:
+                    s["status"] = "deducted"       # سجل خصم عبر بريد الجزائر
+                else:
+                    s["status"] = "manual_paid"
+                    cash_rows.append((s, s["reg"]))
+                amt = num(s["reg"].get("Montant"))
+                s["amount"] = amt if amt > 0 else mnt
+
+        # --- عدادات النظام القديم (NBEchREG/NBEchAVN): أقساط مدفوعة بلا دليل مباشر
+        if plan_mode == "plan":
+            paid_evidence = sum(1 for s in slots if s["status"] in ("deducted", "manual_paid"))
+            hint_fill = max(0, min(nb_reg_ct + nb_avn, len(slots)) - paid_evidence)
+            for s in slots:
+                if hint_fill <= 0:
+                    break
+                if s["status"] is None:
+                    s["status"] = "deducted"
+                    s["amount"] = mnt
+                    hint_fill -= 1
+                    issue_cat("قسط مدفوع بلا دليل RETOUR", seq, f"{seq}/{year}",
+                              f"القسط {s['sort']}/{len(slots)} اعتُبر مقتطعاً "
+                              f"حسب NBEchREG={nb_reg_ct} + NBEchAVN={nb_avn}")
+
+        # --- الباقي: معلق (دين)، وفي وضع القسط الواحد المتبقي هو الحقيقة
+        for s in slots:
+            if s["status"] is None:
+                s["status"] = "pending"
+                s["amount"] = mnt
+                if plan_mode == "single" and old_rest > 0:
+                    s["amount"] = old_rest
+                    s["note"] = "بيع بلا خطة أقساط — المتبقي كقسط واحد"
+        if plan_mode == "single" and old_rest <= 0:
+            for s in slots:
+                if s["status"] == "pending":
+                    s["status"] = "deducted"
+                    s["amount"] = mnt
+                    issue_cat("دوسييه مدفوع بلا أقساط مسجلة", seq, f"{seq}/{year}",
+                              f"المتبقي القديم={old_rest:g} — اعتُبر مقتطعاً بالكامل")
+
+        # --- متبقي بلا خطة (وضع الأسطر): قسط إضافي بالمتبقي
+        if plan_mode == "lines" and old_rest > 0:
+            paid_sum = sum(s["amount"] or 0 for s in slots
+                           if s["status"] in ("deducted", "manual_paid"))
+            rest_left = old_rest - paid_sum
+            if rest_left > 1:
+                last_y, last_m = slots[-1]["y"], slots[-1]["m"]
+                y2, m2 = add_months_ym(last_y, last_m, 1)
+                slots.append({"sort": len(slots) + 1, "y": y2, "m": m2,
+                              "due": due_str(y2, m2, jour), "status": "pending",
+                              "amount": rest_left, "line": None, "reg": None,
+                              "note": "متبقي بلا خطة"})
+                issue_cat("متبقي بلا خطة أقساط", seq, f"{seq}/{year}",
+                          f"أُضيف قسط واحد بمبلغ {rest_left:g}")
+
+        # --- إدخال الأقساط
+        for s in slots:
+            poste = None
+            processed_date = None
+            if s["line"] is not None:
+                poste = clean(s["line"].get("pFich")) or None
+                processed_date = parse_date(s["line"].get("pDate"))
+            elif s["reg"] is not None:
+                poste = clean(s["reg"].get("FichierTXT")) or None
+                processed_date = s["reg"]["_date"]
+            cur.execute(
+                build_insert("installments",
+                             ["uuid", "store_id", "contract_item_id", "contract_id",
+                              "customer_id", "customer_ccp_snapshot", "customer_ccp_key_snapshot",
+                              "customer_name_snapshot", "amount", "reference", "jour_prel",
+                              "sort_order", "due_date", "due_month", "due_year", "status",
+                              "poste_reference", "processed_at", "processed_date",
+                              "created_at", "updated_at", "deleted_at", "version", "device_id"],
+                             {"processed_at": "NULL", "deleted_at": "NULL",
+                              "version": "1", "device_id": "NULL"}),
+                (new_uuid(), store_id, item_id, contract_id, cust_id,
+                 info["ccp"], info["key"], info["name"], round(s["amount"] or 0, 2),
+                 visible_ref, jour, s["sort"], s["due"], s["m"], s["y"],
+                 s["status"], poste, processed_date, created_at, created_at))
+            s["_inst_id"] = cur.lastrowid
+            n_install += 1
+            status_counter[s["status"]] += 1
+            mstat = monthly[(s["y"], s["m"])][s["status"]]
+            mstat[0] += 1
+            mstat[1] += s["amount"] or 0
+            if s["status"] in OWED_STATUSES:
+                shared["owed_by_cust"][cust_id] = \
+                    shared["owed_by_cust"].get(cust_id, 0.0) + (s["amount"] or 0)
+
+        # --- الدفعات النقدية (ReglementLST) المرتبطة بأقساط هذه الفئة
+        for s, g in cash_rows + extra_cash:
+            receipt = clean(g.get("IDReglement")) or f"N{s['sort']}-{seq}-{year}"
+            if cur.execute("SELECT 1 FROM payments WHERE store_id=? AND receipt_number=?",
+                           (store_id, f"{cfg['receipt_prefix']}{receipt}")).fetchone():
+                issue_cat("رقم وصل دفعة مكرر — لم تُنقل", receipt, clean(g.get("NomCliFR")),
+                          f"دوسييه {seq}/{year}")
+                continue
+            pay_date = g["_date"] or date_achat
+            cur.execute(
+                build_insert("payments", PAYMENT_COLS,
+                             {"deleted_at": "NULL", "version": "1", "device_id": "NULL"}),
+                (new_uuid(), store_id, cust_id, item_id, s.get("_inst_id"),
+                 round(num(g.get("Montant")), 2), args.reg_method, pay_date,
+                 f"{cfg['receipt_prefix']}{receipt}",
+                 f"{cat_label} | {clean(g.get('FichierTXT'))} | دوسييه {seq}/{year} | "
+                 f"{clean(g.get('NomCliFR'))}".strip(" |"),
+                 shared["mig_id"], f"{pay_date} 12:00:00", f"{pay_date} 12:00:00"))
+
+        # --- مطابقة المتبقي على مستوى الدوسييه
+        owed = sum(s["amount"] or 0 for s in slots if s["status"] in OWED_STATUSES)
+        if abs(owed - max(old_rest, 0)) > 1 and plan_mode != "single":
+            issue_cat("فرق في متبقي الدوسييه", seq, f"{seq}/{year}",
+                      f"القديم={max(old_rest, 0):g} المحسوب={owed:g}")
+
+    # ================================================================
+    # 4) دفعات بلا دوسييه معالج -> دفعات نقدية مستقلة لزبونها
+    #    الهوية = CCP: دفعة بلا مرجع زبون صالح تُربط بالزبون صاحب الحساب
+    #    حتى لو كان الاسم المدوّن على الدفعة مختلفاً عن اسم الزبون.
+    # ================================================================
+    orphan_regs = list(regs_no_doss)
+    for dref, regs_d in regs_by_doss.items():
+        if dref not in all_drefs or dref not in processed_drefs:
+            orphan_regs.extend(regs_d)
+    n_orphan_pay = 0
+    for g in orphan_regs:
+        cust_id = cust_by_id.get(str(inum(g.get("IDClients"))))
+        via_ccp = False
+        if cust_id is None:
+            ccp_g = norm_ccp(ccp_digits(g.get("CCPClient") or g.get("CCPCli") or g.get("CCP")))
+            cust_id = existing_ccp.get(ccp_g) if ccp_g else None
+            via_ccp = cust_id is not None
+        if cust_id is None:
+            issue_cat("دفعة لزبون غير معروف — لم تُنقل", clean(g.get("IDReglement")),
+                      strip_m_prefix(clean(g.get("NomCliFR"))),
+                      f"الدوسييه '{clean(g.get('DossierAchat'))}' غير موجود في {cfg['folder']} "
+                      "ولا يوجد CCP على الدفعة لربطها")
+            continue
+        if via_ccp:
+            issue_cat("دفعة رُبطت بالحساب CCP", clean(g.get("IDReglement")),
+                      strip_m_prefix(clean(g.get("NomCliFR"))),
+                      "بلا مرجع زبون صالح — رُبطت بالزبون صاحب الحساب بغضّ النظر عن الاسم")
+        receipt = clean(g.get("IDReglement"))
+        if cur.execute("SELECT 1 FROM payments WHERE store_id=? AND receipt_number=?",
+                       (store_id, f"{cfg['receipt_prefix']}{receipt}")).fetchone():
+            issue_cat("رقم وصل دفعة مكرر — لم تُنقل", receipt,
+                      strip_m_prefix(clean(g.get("NomCliFR"))),
+                      f"الدوسييه '{clean(g.get('DossierAchat'))}'")
+            continue
+        amt = num(g.get("Montant"))
+        date = g["_date"] or ts[:10]
+        pay_note = (f"{cat_label} | دوسييه غير معالج '{clean(g.get('DossierAchat'))}' | "
+                    + ("رُبطت بالحساب CCP | " if via_ccp else "")
+                    + clean(g.get("NomCliFR"))).strip(" |")
+        cur.execute(
+            build_insert("payments", PAYMENT_COLS,
+                         {"contract_item_id": "NULL", "installment_id": "NULL",
+                          "deleted_at": "NULL", "version": "1", "device_id": "NULL"}),
+            (new_uuid(), store_id, cust_id, round(amt, 2), args.reg_method, date,
+             f"{cfg['receipt_prefix']}{receipt}", pay_note,
+             shared["mig_id"], f"{date} 12:00:00", f"{date} 12:00:00"))
+        n_orphan_pay += 1
+
+    # أسطر RETOUR لدوسييهات لم تُعالج (غير موجودة أو مكررة أو مُستنتجة بمرجع آخر)
+    for dref, lines_d in sorted(lines_by_doss.items()):
+        if dref not in processed_drefs:
+            issue_cat("أسطر RETOUR لدوسييه غير معالج", dref[0], f"{dref[0]}/{dref[1]}",
+                      f"{len(lines_d)} سطر — الدوسييه غير موجود في AchatsLST أو مكرر")
+
+    # ================================================================
+    # 5) مطابقة المتبقيات على مستوى الزبون
+    # ================================================================
+    n_bal = 0
+    for c in clients:
+        cid = str(inum(c.get("IDClients")))
+        cust_id = cust_by_id.get(cid)
+        if cust_id is None:
+            continue
+        old_rest = num(c.get("TotalReste"))
+        computed = shared["owed_by_cust"].get(cust_id, 0.0)
+        if abs(computed - max(old_rest, 0)) > 1:
+            shared["all_balances"].append(
+                (cat_label, f"{clean(c.get('NomCliFR'))} {clean(c.get('PrenCliFR'))}".strip(),
+                 cid, max(old_rest, 0), round(computed, 2),
+                 round(computed - max(old_rest, 0), 2)))
+            n_bal += 1
+
+    print(f"  عقود={n_contracts} بنود={n_items} أقساط={n_install}")
+    if status_counter:
+        print("  حالات الأقساط: " + " | ".join(f"{STATUS_AR[k]}={v}"
+                                               for k, v in sorted(status_counter.items())))
+    if shifted_contracts:
+        print(f"  مراجع أُزاحت داخلياً لتجنب التعارض: {len(shifted_contracts)} "
+              f"(المرجع الأصلي محفوظ في المرجع الظاهر وملاحظات العقد)")
+    if n_orphan_pay:
+        print(f"  دفعات نقدية مستقلة (دوسييه غير معالج): {n_orphan_pay}")
+    print(f"  ملاحظات: {sum(1 for r in all_issues if r[0] == cat_label)}"
+          f" | فروقات متبقيات: {n_bal}")
+    return {"customers": n_customers, "contracts": n_contracts,
+            "items": n_items, "installments": n_install,
+            "payments_cash": len(cash_rows) + n_orphan_pay,
+            "statuses": dict(status_counter)}
+
+
+# ================================================================
+# البرنامج الرئيسي
+# ================================================================
+def main():
+    ap = argparse.ArgumentParser(
+        description="تحويل بيانات NewF10 + NewF30 (HFSQL/WINDEV) إلى YasFacilite في عملية واحدة منظمة")
+    ap.add_argument("--db", required=True, help="مسار قاعدة SQLite للنظام الجديد")
+    ap.add_argument("--src", default=DEFAULT_SRC,
+                    help=f"مجلد المصدر الذي يحوي NewF10-xml و NewF30-xml (افتراضي: {DEFAULT_SRC})")
+    ap.add_argument("--cat10", default="فئة 10", help="اسم فئة الاقتطاع 10 في البرنامج")
+    ap.add_argument("--cat30", default="فئة 30", help="اسم فئة الاقتطاع 30 في البرنامج")
+    ap.add_argument("--reg-method", choices=["cash", "other"], default="cash",
+                    help="طريقة الدفع المسجلة للدفعات النقدية المستوردة (افتراضي: cash)")
+    ap.add_argument("--store-id", type=int, default=None, help="معرف المحل (افتراضياً المحل الوحيد)")
+    ap.add_argument("--dry-run", action="store_true", help="تجربة دون حفظ أي تغيير")
+    ap.add_argument("--replace", action="store_true",
+                    help="مسح بيانات النشاط للمحل (زبائن/عقود/أقساط/دفعات/عدادات) ثم إعادة "
+                         "التحويل من الصفر — مطلوب إذا سبق استيراد القاعدة بالسكربتات القديمة")
+    ap.add_argument("--yes", action="store_true", help="تأكيد تلقائي لـ --replace بلا سؤال")
+    ap.add_argument("--fix-only", action="store_true",
+                    help="بدون تحويل: فقط إصلاح الأقساط المعلقة وحالات العقود في قاعدة محوّلة سابقاً")
+    ap.add_argument("--no-fix", action="store_true",
+                    help="تعطيل خطوة إعادة جدولة الأقساط المعلقة وحالات العقود")
+    ap.add_argument("--start", default=None,
+                    help="شهر بدء الاقتطاع للإصلاح بصيغة YYYY-MM (افتراضياً الشهر الحالي)")
+    ap.add_argument("--revive-rejected", action="store_true",
+                    help="إعادة الأقساط المرفوضة بلا دفعة إلى 'معلق' لتدخل دورية الاقتطاع "
+                         "(لا يشمل المعارضة ولا الحساب المغلق)")
+    ap.add_argument("--no-30-shift", action="store_true",
+                    help="عدم إزاحة مراجع فئة 30 الداخلية (غير مستحسن — التعارض يُحل بالإزاحة)")
+    ap.add_argument("--reports-dir", default=None,
+                    help="مجلد التقارير (افتراضياً مجلد المصدر)")
+    ap.add_argument("--report", default="convert_report.csv", help="تقرير الملاحظات")
+    ap.add_argument("--balances", default="convert_balances.csv", help="تقرير المتبقيات")
+    ap.add_argument("--monthly", default="convert_monthly.csv", help="تقرير الحالة الشهرية")
+    ap.add_argument("--fix-report", default="convert_fix.csv",
+                    help="تقرير إصلاح الأقساط المعلقة سطراً بسطر")
+    args = ap.parse_args()
+
+    if not Path(args.db).exists():
+        sys.exit(f"قاعدة البيانات غير موجودة: {args.db}")
+
+    if args.fix_only:
+        if args.replace:
+            sys.exit("--fix-only و --replace لا يستعملان معاً.")
+        return fix_only_main(args)
+
+    src = Path(args.src)
+    cfgs = []
+    for base in CATEGORY_DEFS:
+        cfg = dict(base)
+        cfg["name"] = args.cat10 if base["code"] == "10" else args.cat30
+        if args.no_30_shift and base["code"] == "30":
+            cfg["seq_shift"] = 0
+            cfg["ref_prefix"] = ""
+        folder = src / cfg["folder"]
+        if not folder.exists():
+            sys.exit(f"مجلد الفئة غير موجود: {folder}\n"
+                     "ضع مجلدَي NewF10-xml و NewF30-xml داخل مجلد المصدر (--src).")
+        missing = [f for f in REQUIRED_FILES if not (folder / f).exists()]
+        if missing:
+            sys.exit(f"ملفات مفقودة في {folder} : " + ", ".join(missing))
+        cfgs.append(cfg)
+
+    reports_dir = Path(args.reports_dir) if args.reports_dir else src
+    paths = {k: str(reports_dir / v) for k, v in
+             (("report", args.report), ("balances", args.balances),
+              ("monthly", args.monthly), ("fix", args.fix_report))}
+
+    if not args.dry_run:
+        bak = f"{args.db}.bak-{datetime.now():%Y%m%d-%H%M%S}"
+        shutil.copy2(args.db, bak)
+        print(f"نسخة احتياطية: {bak}")
+
+    con = sqlite3.connect(args.db, isolation_level=None)
+    con.execute("PRAGMA foreign_keys = ON")
+    con.execute("PRAGMA busy_timeout = 5000")
+    cur = con.cursor()
+    ts = now_ts()
+
+    # ---- المحل
+    if args.store_id:
+        row = cur.execute("SELECT id, name FROM stores WHERE id=?", (args.store_id,)).fetchone()
+    else:
+        row = cur.execute("SELECT id, name FROM stores ORDER BY id LIMIT 1").fetchone()
+    if not row:
+        sys.exit("لا يوجد محل في قاعدة البيانات — شغّل البرنامج الجديد أولاً حتى يُنشأ المحل.")
+    store_id, store_name = row
+    print(f"المحل: #{store_id} {store_name}")
+
+    # ---- بيانات استيراد قديمة؟
+    found_markers = [k for (k,) in cur.execute(
+        f"SELECT key FROM app_settings WHERE key IN "
+        f"({', '.join('?' for _ in OLD_MARKERS)})", OLD_MARKERS).fetchall()]
+    existing_counts = {
+        t: cur.execute(f"SELECT COUNT(*) FROM {t} WHERE store_id=?", (store_id,)).fetchone()[0]
+        for t in ("customers", "contracts", "installments", "payments")}
+    if existing_counts["contracts"] or existing_counts["customers"]:
+        print(f"[تنبيه] المحل يحتوي بيانات قائمة: زبائن={existing_counts['customers']} "
+              f"عقود={existing_counts['contracts']} أقساط={existing_counts['installments']} "
+              f"دفعات={existing_counts['payments']}" +
+              (f" | مفاتيح استيراد قديم: {', '.join(found_markers)}" if found_markers else ""))
+        if not args.replace:
+            sys.exit("لإعادة التحويل بشكل نظيف فوق هذه البيانات مرّر --replace "
+                     "(تُنشأ نسخة احتياطية تلقائية قبل المسح).")
+        if not args.yes:
+            ans = input(f"سيُمسح كل ما ذُكر أعلاه للمحل #{store_id} ثم يُعاد التحويل. "
+                        "أكّد بكتابة نعم: ").strip()
+            if ans not in ("نعم", "n", "y", "yes"):
+                sys.exit("أُلغيت العملية — لم يتغير شيء.")
+
+    con.execute("BEGIN")
+    try:
+        wiped = None
+        if args.replace:
+            wiped = replace_business_data(cur, store_id)
+            print("تم مسح بيانات النشاط للمحل: "
+                  + " | ".join(f"{t}={n}" for t, n in wiped.items()))
+
+        # ---- مستخدم الترحيل (معطل — لا يمكنه الدخول)
+        row = cur.execute("SELECT id FROM users WHERE username=?", (MIG_USER,)).fetchone()
+        if row:
+            mig_id = row[0]
+        else:
+            cur.execute(
+                build_insert("users",
+                             ["uuid", "store_id", "username", "password_hash", "full_name",
+                              "role", "is_active", "created_at", "updated_at", "version"],
+                             {"role": "'cashier'", "is_active": "0", "version": "1"}),
+                (new_uuid(), store_id, MIG_USER, "!disabled!",
+                 "تحويل بيانات HFSQL (فئة 10 + فئة 30)", ts, ts))
+            mig_id = cur.lastrowid
+
+        # ---- فئات الاقتطاع: تُقرأ من القاعدة، وإن لم توجد تُنشأ آلياً مع تنبيه
+        cat_ids = {}
+        for cfg in cfgs:
+            r = cur.execute("SELECT id, name, ccp_account, ccp_key FROM categories"
+                            " WHERE store_id=? AND deleted_at IS NULL AND name=?",
+                            (store_id, cfg["name"].strip())).fetchone()
+            if not r:
+                r = cur.execute("SELECT id, name, ccp_account, ccp_key FROM categories"
+                                " WHERE store_id=? AND deleted_at IS NULL AND trim(name)=?",
+                                (store_id, cfg["name"].strip())).fetchone()
+            if not r:
+                cur.execute(
+                    build_insert("categories",
+                                 ["uuid", "store_id", "name", "ccp_account", "ccp_key",
+                                  "notes", "is_active", "created_at", "updated_at",
+                                  "deleted_at", "version", "device_id"],
+                                 {"is_active": "1", "deleted_at": "NULL",
+                                  "version": "1", "device_id": "NULL"}),
+                    (new_uuid(), store_id, cfg["name"].strip(), "0000000000", "00",
+                     f"أُنشئت آلياً أثناء التحويل (مجلد {cfg['folder']}) — "
+                     "أدخل رقم CCP الحقيقي للفئة من الإعدادات لتوجيه الاقتطاعات صحيحاً",
+                     ts, ts))
+                cat_id = cur.lastrowid
+                print(f"[تنبيه] فئة '{cfg['name']}' غير موجودة — أُنشئت آلياً #{cat_id} "
+                      "بحساب CCP شكلي، حدّث رقم الحساب من الإعدادات.")
+            else:
+                cat_id = r[0]
+                print(f"فئة الاقتطاع '{r[1]}': #{cat_id} (حساب {r[2]}-{r[3]})")
+            cat_ids[cfg["code"]] = cat_id
+
+        # سجل الزبائن الحاليين: CCP -> customer_id — هذا هو معيار الهوية الوحيد
+        # عند الإدخال (الاسم لا يُستعمل للمطابقة أبداً).
+        shared = {
+            "existing_ccp": {r[0]: r[1] for r in cur.execute(
+                "SELECT ccp, id FROM customers WHERE store_id=? AND deleted_at IS NULL",
+                (store_id,))},
+            "cust_meta": {},
+            "merge_notes": defaultdict(list),
+            "alt_names": defaultdict(set),
+            "all_issues": [],
+            "all_balances": [],
+            "monthly": defaultdict(lambda: defaultdict(
+                lambda: defaultdict(lambda: [0, 0.0]))),
+            "owed_by_cust": {},
+            "years_seen": {},
+            "cat_ids": cat_ids,
+            "mig_id": mig_id,
+        }
+
+        # ---- التحويل: فئة 10 ثم فئة 30 داخل نفس المعاملة
+        results = {}
+        for cfg in cfgs:
+            results[cfg["code"]] = import_category(cur, args, cfg, store_id, shared, ts)
+
+        # ---- أسماء إضافية لنفس الحساب: الهوية CCP، والسجل يظهر باحد الأسماء
+        # وبقية الأسماء المسجلة على نفس الحساب تُحفظ في الملاحظات.
+        for tgt, names in shared["alt_names"].items():
+            if names:
+                cur.execute(
+                    "UPDATE customers SET notes=COALESCE(notes,'') || ' | ' || ?,"
+                    " updated_at=?, version=version+1 WHERE id=?",
+                    ("[أسماء أخرى على نفس الحساب] " + " ، ".join(sorted(names)), ts, tgt))
+
+        # ---- عدادات المراجع لكل سنة (من فئة 10 فقط — مساحة فئة 30 لا تعترض الطريق)
+        for year, max_seq in sorted(shared["years_seen"].items()):
+            nxt = max_seq + 1
+            row = cur.execute("SELECT next_sequence FROM reference_sequences"
+                              " WHERE store_id=? AND year=?", (store_id, year)).fetchone()
+            if row:
+                nxt = max(nxt, row[0])
+                cur.execute("UPDATE reference_sequences SET next_sequence=?"
+                            " WHERE store_id=? AND year=?", (nxt, store_id, year))
+            else:
+                cur.execute("INSERT INTO reference_sequences (store_id, year, next_sequence,"
+                            " updated_at) VALUES (?,?,?,?)", (store_id, year, nxt, ts))
+            for dev_id, in cur.execute(
+                    "SELECT id FROM devices WHERE store_id=? AND is_active=1",
+                    (store_id,)).fetchall():
+                alloc = cur.execute(
+                    "SELECT id, next_sequence FROM reference_allocations"
+                    " WHERE store_id=? AND device_id=? AND year=? AND exhausted_at IS NULL",
+                    (store_id, dev_id, year)).fetchone()
+                if alloc:
+                    cur.execute("UPDATE reference_allocations SET next_sequence=? WHERE id=?",
+                                (max(nxt, alloc[1]), alloc[0]))
+
+        # ---- أثر التحويل + مفاتيح منع التكرار
+        cur.execute(
+            build_insert("audit_log",
+                         ["store_id", "user_id", "action", "entity_type", "entity_id",
+                          "details", "created_at"],
+                         {"entity_id": "NULL"}),
+            (store_id, mig_id, "data.import", "migration",
+             json.dumps({"source": "HFSQL-NewF10+NewF30", "tool": "convert_hfsql_data.py",
+                         "categories": {k: v for k, v in results.items()},
+                         "customers_total": len(shared["existing_ccp"])}, ensure_ascii=False),
+             ts))
+        for cfg in cfgs:
+            cur.execute("INSERT OR REPLACE INTO app_settings (key, value, updated_at)"
+                        " VALUES (?,?,?)",
+                        (cfg["marker"], f"{ts} | convert_hfsql_data.py | "
+                         f"contracts={results[cfg['code']]['contracts']}", ts))
+
+        # ---- الإصلاح الختامي: الأقساط المعلقة للعقود غير المنتهية + حالات العقود
+        fix_data = fix_anchor = None
+        if not args.no_fix:
+            fix_anchor = default_anchor(args.start)
+            print(f"\nشهر بدء الاقتطاع للإصلاح: {fmt_ym(*fix_anchor)}")
+            fix_data = compute_pending_fix(cur, store_id, fix_anchor, args.revive_rejected)
+            if fix_has_changes(fix_data):
+                apply_pending_fix(cur, fix_data, store_id, fix_anchor, ts)
+
+        if args.dry_run:
+            con.execute("ROLLBACK")
+            print("\n[تجربة] تم التراجع عن كل شيء، لم يُحفظ أي تغيير.")
+        else:
+            fk = cur.execute("PRAGMA foreign_key_check").fetchall()
+            if fk:
+                con.execute("ROLLBACK")
+                sys.exit(f"خطأ سلامة مراجع ({len(fk)} سجل) — تم التراجع عن كل شيء.")
+            con.execute("COMMIT")
+            print("\nتم الحفظ بنجاح.")
+    except SystemExit:
+        try:
+            con.execute("ROLLBACK")
+        except sqlite3.OperationalError:
+            pass
+        raise
+    except Exception:
+        try:
+            con.execute("ROLLBACK")
+            print("\nحدث خطأ، تم التراجع عن كل شيء ولم يتغير شيء في القاعدة.")
+        except sqlite3.OperationalError:
+            pass
+        raise
+    finally:
+        con.close()
+
+    # ---------------------------------------------------------------- الملخص
+    for code, r in results.items():
+        print(f"\nفئة {code}: عقود={r['contracts']} بنود={r['items']} "
+              f"أقساط={r['installments']} | حالات: "
+              + " | ".join(f"{STATUS_AR[k]}={v}" for k, v in sorted(r["statuses"].items())))
+    print(f"\nملاحظات التقرير: {len(shared['all_issues'])} | "
+          f"فروقات متبقيات: {len(shared['all_balances'])}")
+
+    # ---------------------------------------------------------------- حالة الدفع الشهرية لكل فئة
+    print("\n=== حالة الدفع الشهرية (كما ستظهر في شاشة الاقتطاعات — اختر الشهر والفئة) ===")
+    for cat_label, mrows in shared["monthly"].items():
+        print(f"\n--- {cat_label} ---")
+        print(f"{'الشهر':<9}{'الأقساط':>7}" + "".join(f"{STATUS_AR[st]:>10}" for st in STATUS_ORDER)
+              + f"{'مبلغ المعلق':>14}")
+        shown = 0
+        for (y, m) in sorted(mrows):
+            if shown >= 18:
+                break
+            row = mrows[(y, m)]
+            total = sum(v[0] for v in row.values())
+            line = f"{m:02d}/{y}"
+            line = f"{line:<9}{total:>7}"
+            for st in STATUS_ORDER:
+                line += f"{row[st][0]:>10}"
+            line += f"{row['pending'][1]:>14.0f}"
+            print(line)
+            shown += 1
+        if len(mrows) > 18:
+            print(f"  ... و{len(mrows) - 18} شهراً أخرى (التفصيل في تقرير CSV)")
+    print("\n[كيف تظهر الاقتطاعات في البرنامج؟]")
+    print("  1. شاشة الأقساط الشهرية تفتح افتراضياً على الشهر الحالي — الأقساط المعلقة")
+    print("     للعقود غير المنتهية أُعيدت جدولتها لتبدأ من هذا الشهر (انظر قسم الإصلاح).")
+    print("  2. استخدم فلتر الفئة لعرض فئة 10 أو فئة 30 وحدها — كل بند مرتبط بفئته.")
+    print("  3. تصدير ETAT BALAYAGE يجلب الأقساط المعلقة فقط ويوجهها لحساب فئتها.")
+    print("  4. مراجع فئة 30 ظاهرة ببادئة F30- ومراجع فئة 10 كما هي — لا خلط.")
+
+    # ---------------------------------------------------------------- الإصلاح
+    if fix_data:
+        print_fix_report(fix_data, fix_anchor, args.dry_run)
+
+    # ---------------------------------------------------------------- التقارير
+    with open(paths["monthly"], "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh)
+        w.writerow(["الفئة", "السنة", "الشهر", "عدد الأقساط"]
+                   + [f"{STATUS_AR[st]} (عدد)" for st in STATUS_ORDER]
+                   + [f"{STATUS_AR[st]} (مبلغ)" for st in STATUS_ORDER])
+        for cat_label, mrows in shared["monthly"].items():
+            for (y, m) in sorted(mrows):
+                row = mrows[(y, m)]
+                total = sum(v[0] for v in row.values())
+                w.writerow([cat_label, y, m, total]
+                           + [row[st][0] for st in STATUS_ORDER]
+                           + [round(row[st][1], 2) for st in STATUS_ORDER])
+    with open(paths["report"], "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh)
+        w.writerow(["الفئة", "النوع", "المعرف", "الاسم", "التفصيل"])
+        w.writerows(shared["all_issues"])
+    with open(paths["balances"], "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh)
+        w.writerow(["الفئة", "الزبون", "ID القديم", "المتبقي في النظام القديم",
+                    "المستحق المحسوب", "الفرق"])
+        w.writerows(shared["all_balances"])
+    if fix_data:
+        write_fix_csv(fix_data, paths["fix"])
+    print(f"\nتقارير التحويل:\n  {paths['report']}\n  {paths['balances']}\n  {paths['monthly']}"
+          + (f"\n  {paths['fix']}" if fix_data else ""))
+
+    by = Counter((r[0], r[1]) for r in shared["all_issues"])
+    if by:
+        print("\nأهم الملاحظات:")
+        for (cat, kind), n in sorted(by.items(), key=lambda x: -x[1])[:12]:
+            print(f"  [{cat}] {kind}: {n}")
+
+
+if __name__ == "__main__":
+    main()
