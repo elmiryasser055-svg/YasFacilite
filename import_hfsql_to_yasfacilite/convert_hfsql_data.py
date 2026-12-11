@@ -88,7 +88,7 @@ convert_hfsql_data.py — كود تحويل بيانات النظام القدي
 الاستعمال:
   python convert_hfsql_data.py --db path/app.sqlite --dry-run
   python convert_hfsql_data.py --db path/app.sqlite
-  python convert_hfsql_data.py --db path/app.sqlite --replace --yes
+  python convert_hfsql_data.py --db app.sqlite --replace --yes
   python convert_hfsql_data.py --db app.sqlite --start 2026-12 --revive-rejected
   python convert_hfsql_data.py --db app.sqlite --fix-only --dry-run
 
@@ -1906,9 +1906,9 @@ def main():
                     "SELECT id, next_sequence FROM reference_allocations"
                     " WHERE store_id=? AND device_id=? AND year=? AND exhausted_at IS NULL",
                     (store_id, dev_id, year)).fetchone()
-            if alloc:
-                cur.execute("UPDATE reference_allocations SET next_sequence=? WHERE id=?",
-                            (max(nxt, alloc[1]), alloc[0]))
+                if alloc:
+                    cur.execute("UPDATE reference_allocations SET next_sequence=? WHERE id=?",
+                                (max(nxt, alloc[1]), alloc[0]))
 
         # ---- أثر التحويل + مفاتيح منع التكرار
         cur.execute(
