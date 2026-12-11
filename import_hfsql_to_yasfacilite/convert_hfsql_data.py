@@ -35,6 +35,13 @@ convert_hfsql_data.py — كود تحويل بيانات النظام القدي
     الزبون («أسماء أخرى على نفس الحساب»). الأرقام الشكلية للزبائن بلا
     CCP تُبنى بمساحة لكل فئة (فئة 10: 91xxxxxxx — فئة 30: 93xxxxxxx).
   * ملاحظات الزبون تحمل سطراً واضحاً لكل فئة: «[فئة 10] …» / «[فئة 30] …».
+  * الدوسييهات بنفس المرجع لزبونين مختلفين: البيانات القديمة تحمل نفس مرجع
+    الدوسييه لعدة زبائن (72 حالة في فئة 10 و59 في فئة 30 — مثال: 26051/2026
+    موجود لزبونين بـ CCP مختلفين). كل سجل يُنقل كعقد مستقل، وأسطر RETOUR
+    ودفعاته تُوزَّع على العقود حسب الزبون (الدفعات بـ IDAchats ثم IDClients
+    ثم CCP، وأسطر RETOUR بـ pCCP) لا بالمرجع وحده — فلا تظهر دفعة زبون
+    تحت عقد زبون آخر. المرجع الظاهر للسجلات الإضافية يُميَّز بلاحقة
+    (-2، -3…) لأن البرنامج يشترط مرجعاً ظاهراً فريداً، والأصلي محفوظ.
 
 الاكتمال (لا فقدان):
   * كل دوسييه في AchatsLST يُنقل — لا تخطي بسبب التعارض (الإزاحة التلقائية
@@ -704,6 +711,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     cust_meta = shared["cust_meta"]
     merge_notes = shared["merge_notes"]
     cust_by_id = {}          # IDClients القديم -> customer_id (خاصة بهذه الفئة)
+    real_ccp_by_old_id = {}  # IDClients القديم -> CCP الحقيقي من ClientsLST (للمطابقة)
 
     # ================================================================
     # 1) الزبائن — ClientsLST (الهوية = CCP الحقيقي فقط، الاسم ليس معياراً)
@@ -749,6 +757,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             last, first = f"زبون قديم {cid}", ""
 
         digits = ccp_digits(c.get("CCPClient"))
+        real_ccp_by_old_id[cid] = norm_ccp(digits)
         if not digits:
             # زبون بلا CCP: رقم شكلي فريد بمساحة الفئة حتى لا ينكسر التفرد أو يختلط
             digits = f"9{cfg['ph_digit']}{int(cid) % 100000000:08d}"
@@ -860,11 +869,13 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         else:
             regs_no_doss.append(g)
 
-    all_drefs = set()
+    # عدد الزبائن المختلفين لكل مرجع دوسييه — نفس المرجع قد يتكرر لزبونين
+    # مختلفين في البيانات القديمة، فيُنقل كل سجل كعقد مستقل (لا يُتخطى)
+    dref_clients = defaultdict(set)
     for a in achats:
         d = parse_dossier(clean(a.get("DossierAchat")))
         if d:
-            all_drefs.add(d)
+            dref_clients[d].add(str(inum(a.get("IDClients"))))
 
     # ================================================================
     # 3) العقود والبنود والأقساط — AchatsLST (بلا أي تخطي بسبب التعارض)
@@ -891,6 +902,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     for a in sorted(achats, key=lambda r: inum(r.get("IDAchatsLST"))):
         raw_doss = clean(a.get("DossierAchat"))
         dref = parse_dossier(raw_doss)
+        inferred = False
         if not dref:
             # دوسييه بلا مرجع صالح: نستنتج مرجعاً من الرقم الداخلي وتاريخ البيع
             # كي لا يُفقد السجل — يُعلَّم في التقرير للمراجعة.
@@ -903,15 +915,23 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                           f"DossierAchat='{raw_doss}' — لا يمكن استنتاج مرجع، تجاهل")
                 continue
             dref = (seq_fb, year_fb)
+            inferred = True
             issue_cat("مرجع دوسييه مُستنتج", seq_fb, f"{seq_fb}/{year_fb}",
                       f"DossierAchat='{raw_doss}' فارغ/غير صالح — استُنتج من IDAchatsLST والتاريخ")
             raw_doss = f"{dref[0]}/{dref[1]}"
         seq, year = dref
-        if dref in seen_doss:
-            issue_cat("دوسييه مكرر في المصدر", seq, f"{seq}/{year}",
+        client_id = str(inum(a.get("IDClients")))
+
+        # نفس المرجع + نفس الزبون = تكرار إدخال — أُبقي الأول. أما نفس
+        # المرجع لزبونين مختلفين فكل سجل عقد حقيقي مستقل يُنقل كاملاً،
+        # والمطابقة لاحقاً للأسطر والدفعات تكون بالزبون (IDClients ثم
+        # CCP) لا بالمرجع وحده.
+        dkey = (dref, client_id)
+        if dkey in seen_doss:
+            issue_cat("دوسييه مكرر لنفس الزبون في المصدر", seq, f"{seq}/{year}",
                       f"IDAchatsLST={clean(a.get('IDAchatsLST'))} — أُبقي الأول وتجاهل هذا")
             continue
-        seen_doss.add(dref)
+        seen_doss.add(dkey)
 
         # المساحة الداخلية لكل فئة: فئة 30 دائماً +100000 (لا تعارض مع فئة 10 أبداً)،
         # وفئة 10 تحتفظ بمرجعها، وإن اصطدم بمرجع موجود تُبحث له أول مساحة حرة.
@@ -925,7 +945,6 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         if eff_seq != seq:
             shifted_contracts.append((seq, year, eff_seq))
 
-        client_id = str(inum(a.get("IDClients")))
         cust_id = cust_by_id.get(client_id)
         if cust_id is None:
             cust_id = insert_placeholder_customer(
@@ -949,11 +968,43 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         old_rest = num(a.get("TotalReste"))
         remarque = clean(a.get("Remarque"))
 
-        lines = sorted(lines_by_doss.get(dref, []),
-                       key=lambda l: (l["_ym"] or (9999, 12),
-                                      parse_date(l.get("pDate")) or "9999"))
-        regs = sorted(regs_by_doss.get(dref, []),
-                      key=lambda g: (g["_date"] or "9999", inum(g.get("IDReglement"))))
+        # توزيع أسطر RETOUR والدفعات على سجلات الدوسييه حسب الزبون:
+        # دوسييه بزبون واحد يأخذ كل أسطره ودفعاته كما هي؛ أما ما يتكرر
+        # مرجعه لزبونين مختلفين فتُوزَّع الأسطر بـ pCCP والدفعات بـ
+        # IDAchats ثم IDClients ثم CCP حتى لا تذهب دفعة زبون لعقد زبون آخر.
+        rec_ccp = real_ccp_by_old_id.get(client_id, "")
+        if inferred and dref in dref_clients:
+            # مرجع مُستنتج اصطدم بدوسييه حقيقي لزبون آخر — لا يأخذ شيئاً من مجمعه
+            lines, regs = [], []
+        else:
+            multi_doss = len(dref_clients.get(dref, ())) > 1
+            pool_l = lines_by_doss.get(dref, [])
+            if multi_doss:
+                lines = [l for l in pool_l
+                         if norm_ccp(ccp_digits(l.get("pCCP"))) == rec_ccp]
+                lines_by_doss[dref] = [l for l in pool_l
+                                       if norm_ccp(ccp_digits(l.get("pCCP"))) != rec_ccp]
+                regs = []
+                keep_g = []
+                for g in regs_by_doss.get(dref, []):
+                    ida_g = clean(g.get("IDAchats"))
+                    cid_g = str(inum(g.get("IDClients")))
+                    ccp_g = norm_ccp(ccp_digits(g.get("CCPClient") or g.get("CCPCli")
+                                                or g.get("CCP")))
+                    if (ida_g and ida_g == clean(a.get("IDAchatsLST"))) \
+                            or cid_g == client_id or (rec_ccp and ccp_g == rec_ccp):
+                        regs.append(g)
+                    else:
+                        keep_g.append(g)
+                regs_by_doss[dref] = keep_g
+            else:
+                lines = list(pool_l)
+                lines_by_doss[dref] = []
+                regs = list(regs_by_doss.get(dref, []))
+                regs_by_doss[dref] = []
+        lines.sort(key=lambda l: (l["_ym"] or (9999, 12),
+                                  parse_date(l.get("pDate")) or "9999"))
+        regs.sort(key=lambda g: (g["_date"] or "9999", inum(g.get("IDReglement"))))
 
         # --- معطيات الخطة
         nb_ini = inum(a.get("NbEchINI"))
@@ -1051,8 +1102,17 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         ddebut_iso = slots[0]["due"] if slots else date_achat
         dfin = slots[-1]["due"] if slots else date_achat
 
-        # --- المرجع الظاهر: فئة 10 كما هي، فئة 30 ببادئة مميزة
-        visible_ref = f"{cfg['ref_prefix']}{raw_doss}"
+        # --- المرجع الظاهر: فئة 10 كما هي، فئة 30 ببادئة مميزة.
+        # المرجع الظاهر فريد إجبارياً في البرنامج (فهرس فريد على reference) —
+        # إذا كان نفس مرجع الدوسييه مستعملاً لدوسييه زبون آخر تُضاف لاحقة
+        # -2، -3… والمرجع الأصلي يُحفظ في ملاحظات العقد.
+        base_ref = f"{cfg['ref_prefix']}{raw_doss}"
+        visible_ref = base_ref
+        n_sfx = 2
+        while cur.execute("SELECT 1 FROM contract_items WHERE store_id=? AND reference=?",
+                          (store_id, visible_ref)).fetchone():
+            visible_ref = f"{base_ref}-{n_sfx}"
+            n_sfx += 1
 
         # --- إدخال العقد والبند
         status_c = "completed" if old_rest <= 0 else "active"
@@ -1061,6 +1121,12 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             old_ref = raw_doss
             notes_c = ((remarque + " | ") if remarque else "") + \
                 f"[{cat_label}] المرجع الأصلي: {old_ref} (المرجع الداخلي {eff_seq}/{year})"
+        if visible_ref != base_ref:
+            notes_c = ((notes_c + " | ") if notes_c else "") + \
+                f"[{cat_label}] نفس مرجع الدوسييه مستعمل لدوسييه آخر — " \
+                f"المرجع الظاهر لهذا العقد: {visible_ref}"
+            issue_cat("مرجع دوسييه مُكرر لزبون آخر — مُيّز بلاحقة", seq, f"{seq}/{year}",
+                      f"«{base_ref}» مستعمل — المرجع الظاهر لهذا العقد: {visible_ref}")
         cur.execute(
             build_insert("contracts",
                          ["store_id", "uuid", "customer_id", "year", "sequence",
@@ -1298,14 +1364,14 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                       f"القديم={max(old_rest, 0):g} المحسوب={owed:g}")
 
     # ================================================================
-    # 4) دفعات بلا دوسييه معالج -> دفعات نقدية مستقلة لزبونها
-    #    الهوية = CCP: دفعة بلا مرجع زبون صالح تُربط بالزبون صاحب الحساب
-    #    حتى لو كان الاسم المدوّن على الدفعة مختلفاً عن اسم الزبون.
+    # 4) دفعات لم تُلحق بأي عقد -> دفعات نقدية مستقلة لزبونها
+    #    (بلا دوسييه، أو دوسييه غير معالج، أو دوسييه متعدد الزبائن لم
+    #    يطابق فيها الزبون أياً من سجلاته). الهوية = CCP: تُربط بالزبون
+    #    صاحب الحساب حتى لو كان الاسم المدوّن على الدفعة مختلفاً.
     # ================================================================
     orphan_regs = list(regs_no_doss)
-    for dref, regs_d in regs_by_doss.items():
-        if dref not in all_drefs or dref not in processed_drefs:
-            orphan_regs.extend(regs_d)
+    for regs_d in regs_by_doss.values():
+        orphan_regs.extend(regs_d)   # المتبقي في المجاميع = ما لم يُلحق بعقد
     n_orphan_pay = 0
     for g in orphan_regs:
         cust_id = cust_by_id.get(str(inum(g.get("IDClients"))))
@@ -1317,7 +1383,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         if cust_id is None:
             issue_cat("دفعة لزبون غير معروف — لم تُنقل", clean(g.get("IDReglement")),
                       strip_m_prefix(clean(g.get("NomCliFR"))),
-                      f"الدوسييه '{clean(g.get('DossierAchat'))}' غير موجود في {cfg['folder']} "
+                      f"الدوسييه '{clean(g.get('DossierAchat'))}' لم يُلحق بعقد (غير موجود أو لزبون آخر) "
                       "ولا يوجد CCP على الدفعة لربطها")
             continue
         if via_ccp:
@@ -1333,7 +1399,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             continue
         amt = num(g.get("Montant"))
         date = g["_date"] or ts[:10]
-        pay_note = (f"{cat_label} | دوسييه غير معالج '{clean(g.get('DossierAchat'))}' | "
+        pay_note = (f"{cat_label} | دوسييه غير موجود أو غير مطابق '{clean(g.get('DossierAchat'))}' | "
                     + ("رُبطت بالحساب CCP | " if via_ccp else "")
                     + clean(g.get("NomCliFR"))).strip(" |")
         cur.execute(
@@ -1345,11 +1411,20 @@ def import_category(cur, args, cfg, store_id, shared, ts):
              shared["mig_id"], f"{date} 12:00:00", f"{date} 12:00:00"))
         n_orphan_pay += 1
 
-    # أسطر RETOUR لدوسييهات لم تُعالج (غير موجودة أو مكررة أو مُستنتجة بمرجع آخر)
+    # أسطر RETOUR لم تُلحق بأي عقد: دوسييه غير معالج (غير موجود أو مكرر لنفس
+    # الزبون) أو دوسييه متعدد الزبائن لم يطابق فيها pCCP أياً من سجلاته
     for dref, lines_d in sorted(lines_by_doss.items()):
+        if not lines_d:
+            continue
         if dref not in processed_drefs:
             issue_cat("أسطر RETOUR لدوسييه غير معالج", dref[0], f"{dref[0]}/{dref[1]}",
-                      f"{len(lines_d)} سطر — الدوسييه غير موجود في AchatsLST أو مكرر")
+                      f"{len(lines_d)} سطر — الدوسييه غير موجود في AchatsLST أو مكرر لنفس الزبون")
+        else:
+            for l in lines_d:
+                issue_cat("سطر RETOUR بلا مطابقة زبون — لم يُنقل", clean(l.get("IDTextLIG")),
+                          strip_m_prefix(clean(l.get("pNom"))),
+                          f"الدوسييه {dref[0]}/{dref[1]} له عدة سجلات بزبائن مختلفين "
+                          "وpCCP لا يطابق أياً منها")
 
     # ================================================================
     # 5) مطابقة المتبقيات على مستوى الزبون
