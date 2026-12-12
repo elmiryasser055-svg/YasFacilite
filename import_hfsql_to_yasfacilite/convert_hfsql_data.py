@@ -257,6 +257,23 @@ def add_months_ym(y, m, n):
     return y2, m2 + 1
 
 
+def _redate_slot(s, jour):
+    """يوحّد شهر القسط مع شهر معالجته الحقيقية (سطر RETOUR أو الدفعة).
+
+    يعيد True إن عُدّل شهر القسط. سطر RETOUR له الأولوية (شهر محاولة
+    الاقتطاع كما يعرضه البرنامج القديم)، وإلا شهر الدفعة المسجلة."""
+    ym_s = None
+    if s.get("line") is not None:
+        ym_s = s["line"].get("_ym")
+    elif s.get("reg") is not None:
+        ym_s = s["reg"].get("_ym")
+    if not ym_s or (s["y"], s["m"]) == ym_s:
+        return False
+    s["y"], s["m"] = ym_s
+    s["due"] = due_str(ym_s[0], ym_s[1], jour)
+    return True
+
+
 def ym_index(y, m):
     return y * 12 + (m - 1)
 
@@ -353,15 +370,16 @@ def parse_dossier(ref):
 def compute_pending_fix(cur, store_id, anchor, revive):
     """يحسب إعادة جدولة الأقساط المعلقة ومزامنة حالات العقود دون أي كتابة."""
     a_idx = ym_index(*anchor)
+    prev_idx = a_idx - 1   # شهر الاقتطاع الأخير المعروف قبل الشهر الحالي
     rows = cur.execute(
         """SELECT id, contract_id, contract_item_id, customer_id, customer_name_snapshot,
                   customer_ccp_snapshot, reference, amount, status, jour_prel,
-                  due_date, due_month, due_year, sort_order
+                  due_date, due_month, due_year, sort_order, processed_date
            FROM installments
            WHERE store_id=? AND deleted_at IS NULL AND status!='split'""",
         (store_id,)).fetchall()
     cols = ("id", "contract_id", "item_id", "customer_id", "name", "ccp", "reference",
-            "amount", "status", "jour", "due", "m", "y", "sort")
+            "amount", "status", "jour", "due", "m", "y", "sort", "processed")
     insts = [dict(zip(cols, r)) for r in rows]
 
     by_contract = defaultdict(list)
@@ -373,10 +391,22 @@ def compute_pending_fix(cur, store_id, anchor, revive):
     contracts = {r[0]: {"status": r[1], "ref": None, "notes": r[2] or ""}
                  for r in cur.execute(
                      "SELECT id, status, notes FROM contracts WHERE store_id=?", (store_id,))}
-    # عقود جارية من TextLIG (علامة ONGOING_TAG): لا تُقلب إلى «منتهٍ» —
-    # اقتطاعها مستمر حتى الشهر الحالي حتى لو اقتُطعت كل الأسطر المعروفة.
+    # العقود الجارية: علامة ONGOING_TAG (دوسييهات TextLIG) + كل عقد ما زال
+    # يُقتطع منه في شهر الاقتطاع الأخير المعروف (الشهر الحالي أو السابق) —
+    # كان العقد الذي انتهت خطته واقتُطعت كل أسطره يُقلب «منتهياً» رغم أن
+    # الاقتطاع الشهري ما زال مُستمراً عليه (شكوى «انتهاء نشاطهم»). دليل
+    # الجريان = تاريخ المعالجة الحقيقي processed_date لآخر قسط مقتطع/مدفوع.
     ongoing_contracts = {cid for cid, c in contracts.items()
                          if ONGOING_TAG in c["notes"]}
+    for i in insts:
+        if i["status"] in ("deducted", "manual_paid") and i["processed"]:
+            pm = i["processed"][:7]
+            try:
+                py, pmo = int(pm[:4]), int(pm[5:7])
+            except ValueError:
+                continue
+            if ym_index(py, pmo) >= prev_idx:
+                ongoing_contracts.add(i["contract_id"])
     for r in cur.execute(
             """SELECT DISTINCT ci.contract_id, ci.reference
                FROM contract_items ci WHERE ci.store_id=? AND ci.deleted_at IS NULL""",
@@ -452,22 +482,49 @@ def compute_pending_fix(cur, store_id, anchor, revive):
                     mm[1] += i["amount"] or 0
 
         owed_n = len(pending) + len(other_owed)
-        want = "active" if owed_n > 0 else ("completed" if paid_n > 0 else None)
-        if want and cid in contracts and cid not in ongoing_contracts \
+        if cid in ongoing_contracts:
+            # عقد جارٍ (اقتطاعه مستمر في آخر شهر معروف): يُبقى نشطاً حتى
+            # لو اقتُطعت كل الأسطر المعروفة — ولا يُقلب «منتهياً».
+            want = "active"
+        else:
+            want = "active" if owed_n > 0 else ("completed" if paid_n > 0 else None)
+        if want and cid in contracts \
                 and contracts[cid]["status"] in ("active", "completed") \
                 and contracts[cid]["status"] != want:
             flips_contract.append((cid, contracts[cid]["status"], want))
             contracts[cid]["status"] = want
 
     ongoing_items = {i["item_id"] for i in insts if i["contract_id"] in ongoing_contracts}
+    # تمديد تاريخ انتهاء بنود العقود الجارية إلى الشهر الحالي كي لا يظهر
+    # العقد النشط بتاريخ انتهاء مضًى (شكوى تواريخ انتهاء العقود).
+    item_jour = {}
+    for i in insts:
+        if 1 <= (i["jour"] or 0) <= 31:
+            item_jour.setdefault(i["item_id"], i["jour"])
+    item_dfin_cur = {r[0]: r[1] for r in cur.execute(
+        "SELECT id, dfin FROM contract_items WHERE store_id=? AND deleted_at IS NULL",
+        (store_id,))}
+    for iid in ongoing_items:
+        if iid not in item_status or iid not in item_dfin_cur:
+            continue
+        # القيمة الفعّالة: آخر تحديث لإعادة الجدولة إن وُجد (أحدث من قيمة القاعدة)
+        cur_eff = item_dfin.get(iid) or item_dfin_cur[iid]
+        if not cur_eff:
+            continue
+        want_due = due_str(anchor[0], anchor[1], item_jour.get(iid, 10))
+        if str(cur_eff)[:10] < want_due and ym_index(int(str(cur_eff)[:4]),
+                                                     int(str(cur_eff)[5:7])) < a_idx:
+            item_dfin[iid] = want_due
     for iid, ilist in sorted(by_item.items()):
         if iid not in item_status or item_status[iid] not in ("active", "completed"):
             continue
         if iid in ongoing_items:
-            continue
-        owed_n = sum(1 for i in ilist if i["status"] in OWED_STATUSES)
-        paid_n = sum(1 for i in ilist if i["status"] in ("deducted", "manual_paid"))
-        want = "active" if owed_n > 0 else ("completed" if paid_n > 0 else None)
+            # بند عقد جارٍ: يُبقى نشطاً (يُقلب من «منتهٍ» إن كان كذلك).
+            want = "active"
+        else:
+            owed_n = sum(1 for i in ilist if i["status"] in OWED_STATUSES)
+            paid_n = sum(1 for i in ilist if i["status"] in ("deducted", "manual_paid"))
+            want = "active" if owed_n > 0 else ("completed" if paid_n > 0 else None)
         if want and item_status[iid] != want:
             flips_item.append((iid, item_status[iid], want))
             item_status[iid] = want
@@ -486,6 +543,8 @@ def compute_pending_fix(cur, store_id, anchor, revive):
             "upcoming": dict(upcoming),
             "revived": sum(1 for r in csv_rows if r[0] == "إحياء مرفوض"),
             "total_installments": len(insts),
+            "ongoing_contracts": len(ongoing_contracts),
+            "dfin_extended": len(item_dfin),
         },
     }
 
@@ -545,6 +604,9 @@ def print_fix_report(data, anchor, dry_run=False):
         to_completed = sum(1 for c in data["flips_contract"] if c[2] == "completed")
         print(f"حالات العقود المعدلة: {len(data['flips_contract'])} "
               f"(إلى نشط: {to_active} — إلى منتهٍ: {to_completed}) + بنود: {len(data['flips_item'])}")
+    if st.get("ongoing_contracts"):
+        print(f"عقود جارٍ أبقيت نشطة (اقتطاعها مستمر حتى آخر شهر معروف، "
+              f"وتواريخ انتهائها مُدّت): {st['ongoing_contracts']}")
     if st["owed_other_contracts"]:
         print(f"[تنبيه] {len(st['owed_other_contracts'])} عقداً ما زالت مدينة بمبالغ عبر "
               f"مرفوض/معارضة/حساب مغلق ({st['owed_other_amount']:g} دج) ولن تدخل BALAYAGE:")
@@ -1032,6 +1094,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     seen_doss = set()
     processed_drefs = set()
     n_contracts = n_items = n_install = n_cash_pay = 0
+    n_redated_cat = 0
     status_counter = Counter()
     shifted_contracts = []
 
@@ -1235,8 +1298,9 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                 issue_cat("دوسييه بعدد أقساط بلا خطة صالحة", seq, f"{seq}/{year}",
                           f"NbEchINI={nb_ini} بلا تواريخ/مبلغ — نُقل كدين واحد")
 
-        ddebut_iso = slots[0]["due"] if slots else date_achat
-        dfin = slots[-1]["due"] if slots else date_achat
+        # ملاحظة: ddebut/dfin للبند تُحسب لاحقاً بعد اكتمال الأقساط (الأسطر
+        # والدفعات الزائدة عن الخطة ومواءمة الشهور) — كانت تُحسب مبكراً
+        # فتظهر تواريخ انتهاء أقدم من آخر قسط فعلي في العقد (شكوى ContractsPage).
 
         # --- المرجع الظاهر: فئة 10 كما هي، فئة 30 ببادئة مميزة.
         # المرجع الظاهر فريد إجبارياً في البرنامج (فهرس فريد على reference) —
@@ -1273,22 +1337,6 @@ def import_category(cur, args, cfg, store_id, shared, ts):
              notes_c, created_at, created_at))
         contract_id = cur.lastrowid
         n_contracts += 1
-
-        cur.execute(
-            build_insert("contract_items",
-                         ["uuid", "store_id", "contract_id", "product_id", "category_id",
-                          "product_name_snapshot", "product_cost_price_snapshot",
-                          "selling_price", "amount", "nbr_echeance", "jour_prel",
-                          "ddebut", "dfin", "reference", "suffix", "status",
-                          "created_at", "updated_at", "deleted_at", "version", "device_id"],
-                         {"product_id": "NULL", "suffix": "1", "deleted_at": "NULL",
-                          "version": "1", "device_id": "NULL"}),
-            (new_uuid(), store_id, contract_id, shared["cat_ids"][cfg["code"]],
-             product_name, None, round(total_achat, 2), round(mnt, 2),
-             max(len(slots), 1), jour, ddebut_iso, dfin, visible_ref, status_c,
-             created_at, created_at))
-        item_id = cur.lastrowid
-        n_items += 1
         processed_drefs.add(dref)
         if not cfg["seq_shift"] and eff_seq == seq:
             shared["years_seen"][year] = max(shared["years_seen"].get(year, 0), seq)
@@ -1360,6 +1408,21 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                 extra_cash.append((target, g))
                 issue_cat("دفعات متعددة على نفس القسط", seq, f"{seq}/{year}",
                           f"IDReglement={clean(g.get('IDReglement'))}")
+
+        # --- مواءمة شهر القسط مع المعالجة الحقيقية (أسطر RETOUR / دفعات):
+        #     القسط المرتبط بسطر RETOUR أو دفعة يأخذ شهر المعالجة الفعلي
+        #     (AnneeX/MoisX) لا شهر خطة الدوسييه — كان الأسطر تُلقّم في خانات
+        #     الخطة بأي شهر فتظهر حالات اقتطاع عولجت تاريخياً في أشهر مستقبلية
+        #     (12/2026 وما بعدها) وشاشة الاقتطاعات تختلف عن البرنامج القديم.
+        n_moved_here = 0
+        for s in slots:
+            if _redate_slot(s, jour):
+                n_moved_here += 1
+        if n_moved_here:
+            slots.sort(key=lambda s: (s["y"], s["m"], s["sort"]))
+            for k, s in enumerate(slots):
+                s["sort"] = k + 1
+            n_redated_cat += n_moved_here
 
         # --- تسمية الحالات من EtatX (أسطر RETOUR) والدفعات — هنا يُحلّ «معلق» الخاطئ
         cash_rows = []
@@ -1439,6 +1502,27 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                               "note": "متبقي بلا خطة"})
                 issue_cat("متبقي بلا خطة أقساط", seq, f"{seq}/{year}",
                           f"أُضيف قسط واحد بمبلغ {rest_left:g}")
+
+        # --- إدخال البند: بعد اكتمال الأقساط كي تحمل ddebut/dfin ون عدد
+        #     الأقساط القيم النهائية الحقيقية (شملت الأسطر/الدفعات الزائدة
+        #     عن الخطة والقسط المتبقي بلا خطة) — لا خطة البيع الأولى فقط.
+        ddebut_iso = slots[0]["due"] if slots else date_achat
+        dfin = slots[-1]["due"] if slots else date_achat
+        cur.execute(
+            build_insert("contract_items",
+                         ["uuid", "store_id", "contract_id", "product_id", "category_id",
+                          "product_name_snapshot", "product_cost_price_snapshot",
+                          "selling_price", "amount", "nbr_echeance", "jour_prel",
+                          "ddebut", "dfin", "reference", "suffix", "status",
+                          "created_at", "updated_at", "deleted_at", "version", "device_id"],
+                         {"product_id": "NULL", "suffix": "1", "deleted_at": "NULL",
+                          "version": "1", "device_id": "NULL"}),
+            (new_uuid(), store_id, contract_id, shared["cat_ids"][cfg["code"]],
+             product_name, None, round(total_achat, 2), round(mnt, 2),
+             max(len(slots), 1), jour, ddebut_iso, dfin, visible_ref, status_c,
+             created_at, created_at))
+        item_id = cur.lastrowid
+        n_items += 1
 
         # --- إدخال الأقساط
         for s in slots:
@@ -1653,6 +1737,13 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             status_c = "active" if (owed_o or ongoing_o) else "completed"
             ddebut_iso = slots[0]["due"]
             dfin = slots[-1]["due"]
+            if ongoing_o:
+                # الدوسييه جارٍ: تاريخ الانتهاء المعروض يتعدّى الشهر الحالي —
+                # كان يتوقف عند آخر اقتطاع فيظهر العقد «انتهى» بتاريخ مضًى
+                # رغم أنه نشط (شكوى تواريخ انتهاء العقود في ContractsPage).
+                dfin = due_str(int(ts[:4]), int(ts[5:7]), jour) \
+                    if ym_index(*last_ym_o) < ym_index(int(ts[:4]), int(ts[5:7])) \
+                    else dfin
             created_at_o = f"{(parse_date(ls[0].get('pDate')) or ts[:10])} 12:00:00"
             notes_c = (f"[{cat_label}] دوسييه موجود في TextLIG فقط (بلا سجل في AchatsLST) — "
                        f"نُقل كعقد مستقل من {len(ls)} سطر RETOUR. المرجع الأصلي: "
@@ -1806,6 +1897,8 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             n_bal += 1
 
     print(f"  عقود={n_contracts} بنود={n_items} أقساط={n_install}")
+    if n_redated_cat:
+        print(f"  أشهر أقساط موائمة مع شهر المعالجة الحقيقية (أسطر/دفعات): {n_redated_cat}")
     if n_orph_contr:
         print(f"  دوسييهات TextLIG فقط نُقلت كعقود مستقلة: {n_orph_contr} "
               f"(زبائن أُنشئوا من pCCP/pNom: {n_orph_cust})")
