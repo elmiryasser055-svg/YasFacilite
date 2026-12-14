@@ -269,6 +269,14 @@ export const ar = {
     jourPrelLockedByCategory:
       "مقفل على يوم {{day}} — محدَّد من فئة الاقتطاع المختارة",
     categoryRequired: "اختر فئة صالحة",
+    // ── دفعات العقد (الأقساط) — تظهر عند تحديد زبون ثم عقد ──
+    installmentsTitle: "دفعات العقد",
+    installmentsDesc: "كل أقساط بنود هذا العقد مع حالتها",
+    installment: "قسط",
+    installmentNo: "رقم القسط",
+    dueDate: "تاريخ الاستحقاق",
+    noInstallments: "لا توجد أقساط لهذا العقد",
+    totalAll: "الإجمالي",
   },
 
   debits: {

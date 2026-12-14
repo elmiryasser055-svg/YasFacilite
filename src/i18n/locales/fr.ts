@@ -267,6 +267,14 @@ export const fr = {
     jourPrelLockedByCategory:
       "Verrouillé sur le jour {{day}} — défini par la catégorie choisie",
     categoryRequired: "Choisissez une catégorie valide",
+    // ── Échéances du contrat — affichées à la sélection d'un client puis d'un contrat ──
+    installmentsTitle: "Échéances du contrat",
+    installmentsDesc: "Toutes les échéances des lignes de ce contrat avec leur statut",
+    installment: "échéance",
+    installmentNo: "N° d'échéance",
+    dueDate: "Date d'échéance",
+    noInstallments: "Aucune échéance pour ce contrat",
+    totalAll: "Total",
   },
 
   debits: {
