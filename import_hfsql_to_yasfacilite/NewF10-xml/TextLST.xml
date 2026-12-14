@@ -11,7 +11,7 @@
     <Transf>1</Transf>
     <AnneeX>2022</AnneeX>
     <MoisX>8</MoisX>
-    <DateX>8/8/2022</DateX>
+    <DateX>8/8/2022</DateX> 
     <CheminX>C:\Users\DELL PRO\Desktop\REUSLT 10\RESULT-SALMI     10   MARS 2022    080-21009510-220411.TXT</CheminX>
     <Montant0>2707295</Montant0>
     <Montant1>2432722</Montant1>
@@ -755,7 +755,7 @@
     <Montant1>1389516</Montant1>
     <Montant2>14500</Montant2>
     <MontantGen>2142993</MontantGen>
-    <ValideX/>
+    <ValideX/> 
   </Table_Contenu>
   <Table_Contenu>
     <N__Enr.>44</N__Enr.>

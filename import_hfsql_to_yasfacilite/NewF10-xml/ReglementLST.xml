@@ -15,7 +15,7 @@
     <AnneeX>2022</AnneeX>
     <MoisX>3</MoisX>
     <DateReg>3/15/2022</DateReg>
-    <CodeReg/>
+    <CodeReg/> 
     <Montant>5000</Montant>
     <FichierTXT>RESULT-SALMI     10   MARS 2022    080-21009510-220411.TXT</FichierTXT>
     <EtatX>1</EtatX>
@@ -4835,7 +4835,7 @@
     <IDTextLIG>18415</IDTextLIG>
     <CodeSociete/>
     <OrdreX>0</OrdreX>
-    <IDRegOrdre>20292,0</IDRegOrdre>
+    <IDRegOrdre>20292,0</IDRegOrdre> 
     <DossierAchat>030/2022</DossierAchat>
     <AnneeX>2022</AnneeX>
     <MoisX>3</MoisX>
@@ -32045,7 +32045,7 @@
     <FichierTXT>RESULT-SALMI    10 JUIN 2022        080-21009510-220712.TXT</FichierTXT>
     <EtatX>1</EtatX>
     <Remarque/>
-    <NomCliFR>M.ABBES BOUAMAMA           </NomCliFR>
+    <NomCliFR>M.ABBES BOUAMAMA          </NomCliFR>
     <PrenCliFR/>
     <CCPClient>8626752</CCPClient>
     <CCPCle/>

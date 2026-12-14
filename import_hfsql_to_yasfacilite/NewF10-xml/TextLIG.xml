@@ -67962,7 +67962,7 @@
     <AnneeX>2022</AnneeX>
     <MoisX>8</MoisX>
     <pDate>8/14/2022</pDate>
-    <CodeReg>0</CodeReg>
+    <CodeReg>0</CodeReg> 
     <pMnt>5710</pMnt>
     <EtatX>1</EtatX>
     <pFich>RESULT-SALMI  10 aout -10 sept 2022.TXT</pFich>
@@ -706267,7 +706267,7 @@
     <Remarque/>
     <ValideX/>
   </Table_Contenu>
-  <Table_Contenu>
+  <Table_Contenu> 
     <N__Enr.>39238</N__Enr.>
     <IDTextLST>88</IDTextLST>
     <IDTextLIG>58739</IDTextLIG>

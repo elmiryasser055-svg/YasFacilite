@@ -4,7 +4,7 @@ import path from "node:path";
 import { app } from "electron";
 import { logger } from "./logger";
 
-const MAX_BACKUPS = 5; // عدد النسخ المحتفظ بها
+const MAX_BACKUPS = 10; // عدد النسخ المحتفظ بها
 const BACKUP_DIR_NAME = "backups";
 
 // ============================================================
