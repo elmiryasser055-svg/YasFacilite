@@ -1,0 +1,332 @@
+diff --git a/backend/modules/debits/debits.service.ts b/backend/modules/debits/debits.service.ts
+index f44f0ae..be666f7 100644
+--- a/backend/modules/debits/debits.service.ts
++++ b/backend/modules/debits/debits.service.ts
+@@ -1,5 +1,5 @@
+ 
+-import { eq, and, isNull, ne, count, inArray } from "drizzle-orm";
++import { eq, and, isNull, ne, lte, count, inArray } from "drizzle-orm";
+ import fs from "node:fs";
+ import path from "node:path";
+ import { app, dialog } from "electron";
+@@ -29,7 +29,7 @@ import type {
+ // الواجهة تعرض تحذيرًا تلقائيًا إن غابت أو اختلفت القيمة (نسخة
+ // debits.service.ts قديمة لم تُنسخ إلى المشروع) لأن الفلترة بالفئة
+ // والفلترة بالحالة وتوجيه CompteB لحساب الفئة لن تعمل.
+-const DEBITS_SERVICE_VERSION = "v3-status-filter";
++const DEBITS_SERVICE_VERSION = "v4-expired-guard";
+ 
+ // ============================================================
+ // getMonthly — شاشة اقتطاعات الشهر
+@@ -55,6 +55,7 @@ export async function getMonthlyDebits(
+     eq(contractItems.storeId, session.storeId),
+     isNull(contractItems.deletedAt)
+   );
++  const contractJoin = eq(installments.contractId, contracts.id);
+   const conditions = [
+     eq(installments.storeId, session.storeId),
+     eq(installments.dueMonth, input.month),
+@@ -64,6 +65,16 @@ export async function getMonthlyDebits(
+   if (input.categoryId != null) {
+     conditions.push(eq(contractItems.categoryId, input.categoryId));
+   }
++  // [العقود المنتهية — v4] الأقساط المعلّقة (الجاهزة للاقتطاع) تظهر فقط
++  // لعقود وبنود «نشطة» وداخل نافذة الخطة (dueDate <= dfin). العقود
++  // المنتهية/المكتملة قد تحمل أقساطاً «معلقة» تاريخية (ديون قديمة تُحصَّل
++  // يدوياً من شاشة الدفعات) — لا تظهر هنا ولا تدخل BALAYAGE.
++  // باقي الحالات (مقتطع/مرفوض/معارضة/حساب مغلق/دفع يدوي) تاريخية وتعرض دائماً.
++  if (input.status == null || input.status === "pending") {
++    conditions.push(eq(contracts.status, "active"));
++    conditions.push(eq(contractItems.status, "active"));
++    conditions.push(lte(installments.dueDate, contractItems.dfin));
++  }
+   // فلتر حالة الاقتطاع — يُضاف فقط عند إرسال الفلتر. القيم المسموحة
+   // محددة في getMonthlyDebitsSchema ("split" غير مقبول — مستبعد
+   // دائمًا بالشرط ne أعلاه، فلا يمكن فلترته أصلًا).
+@@ -77,6 +88,7 @@ export async function getMonthlyDebits(
+       .select({ installment: installments })
+       .from(installments)
+       .innerJoin(contractItems, itemJoin)
++      .innerJoin(contracts, contractJoin)
+       .where(whereClause)
+       .limit(input.pageSize)
+       .offset((input.page - 1) * input.pageSize)
+@@ -87,6 +99,7 @@ export async function getMonthlyDebits(
+       .select({ value: count() })
+       .from(installments)
+       .innerJoin(contractItems, itemJoin)
++      .innerJoin(contracts, contractJoin)
+       .where(whereClause)
+       .all(),
+   ]);
+@@ -186,12 +199,19 @@ export async function exportBalayageFile(
+         isNull(customers.deletedAt)
+       )
+     )
++    .innerJoin(contracts, eq(installments.contractId, contracts.id))
+     .where(
+       and(
+         eq(installments.storeId, session.storeId),
+         eq(installments.dueMonth, input.month),
+         eq(installments.dueYear, input.year),
+         eq(installments.status, "pending"),
++        // [العقود المنتهية — v4] لا إرسال للبنك إلا من عقد/بند نشط وداخل
++        // نافذة الخطة (dueDate <= dfin) — أقساط العقود المنتهية التاريخية
++        // تُحصَّل يدوياً ولا تدخل ETAT BALAYAGE
++        eq(contracts.status, "active"),
++        eq(contractItems.status, "active"),
++        lte(installments.dueDate, contractItems.dfin),
+         // فلتر الفئة اختياري — عبر البند المرتبط بالقسط
+         ...(input.categoryId != null
+           ? [eq(contractItems.categoryId, input.categoryId)]
+diff --git a/import_hfsql_to_yasfacilite/convert_hfsql_data.py b/import_hfsql_to_yasfacilite/convert_hfsql_data.py
+index a4870a0..8d49031 100644
+--- a/import_hfsql_to_yasfacilite/convert_hfsql_data.py
++++ b/import_hfsql_to_yasfacilite/convert_hfsql_data.py
+@@ -69,6 +69,11 @@ convert_hfsql_data.py — كود تحويل بيانات النظام القديم (HFSQL / WINDEV) إلى YasFacilite
+     BALAYAGE، وتُزامن حالات العقود والبنود مع الواقع — مع استثناء العقود
+     الجارية من TextLIG (علامة [دوسييه جارٍ من TextLIG]) فلا تُقلب
+     إلى «منتهٍ» ما دام اقتطاعها مستمراً حتى الشهر الحالي.
++  * العقود المنتهية (انتهت خطة اقتطاعها قبل شهر البدء: DateFin القديم أو
++    آخر شهر في خطتها، وبلا اقتطاع فعلي في الشهر الحالي/السابق) لا تُعاد
++    جدولتها إطلاقاً وتُعلَّم «منتهية»: أقساطها المعلقة تبقى ديناً تاريخياً
++    يُحصَّل يدوياً — لا تظهر في شاشة الاقتطاع ولا تدخل ملف BALAYAGE
++    (الشاشة v4 تستبعد أقساط العقود غير النشطة وما بعد dfin).
+ 
+ استبدال البيانات القديمة المعطوبة:
+   القاعدة التي سبق استيرادها بالسكربتات القديمة تحتوي بيانات مختلطة
+@@ -355,7 +360,19 @@ def parse_dossier(ref):
+ # إصلاح الأقساط المعلقة وحالات العقود — خطوة ختامية بعد التحويل
+ # ================================================================
+ def compute_pending_fix(cur, store_id, anchor, revive):
+-    """يحسب إعادة جدولة الأقساط المعلقة ومزامنة حالات العقود دون أي كتابة."""
++    """يحسب إعادة جدولة الأقساط المعلقة ومزامنة حالات العقود دون أي كتابة.
++
++    القاعدة (منتهٍ ≠ جارٍ):
++      - البند «منتهٍ» إذا انتهت خطة اقتطاعه قبل شهر البدء: نهاية الخطة =
++        أصغر (dfin المخزّن، ddebut + nbr_echeance - 1) — الأخير يصحّح dfin
++        الذي قد يكون مزاحاً بإعادة جدولة سابقة — وبلا اقتطاع فعلي
++        (deducted) في الشهر الحالي أو السابق.
++      - بنود/عقود منتهية: لا إعادة جدولة لأقساطها المعلقة (دين تاريخي
++        يُحصَّل يدوياً) وتُقلب حالتها إلى completed — لا تدخل الاقتطاع
++        ولا BALAYAGE.
++      - العقود الجارية (علامة ONGOING_TAG أو اقتطاع فعلي حديث) تُعاد
++        جدولتها كما سابقاً وتبقى نشطة.
++    """
+     a_idx = ym_index(*anchor)
+     rows = cur.execute(
+         """SELECT id, contract_id, contract_item_id, customer_id, customer_name_snapshot,
+@@ -387,9 +404,15 @@ def compute_pending_fix(cur, store_id, anchor, revive):
+             (store_id,)):
+         if r[0] in contracts and contracts[r[0]]["ref"] is None:
+             contracts[r[0]]["ref"] = r[1]
+-    item_status = {r[0]: r[1] for r in cur.execute(
+-        "SELECT id, status FROM contract_items WHERE store_id=? AND deleted_at IS NULL",
+-        (store_id,))}
++    # بيانات خطة كل بند — أساس تصنيف «الدوسييه المنتهي»
++    item_plan = {}
++    for r in cur.execute(
++            """SELECT id, status, ddebut, dfin, nbr_echeance
++               FROM contract_items WHERE store_id=? AND deleted_at IS NULL""",
++            (store_id,)):
++        item_plan[r[0]] = {"status": r[1], "ddebut": r[2], "dfin": r[3],
++                           "nbr": r[4] or 1}
++    item_status = {iid: p["status"] for iid, p in item_plan.items()}
+ 
+     inst_updates = {}
+     item_dfin = {}
+@@ -398,6 +421,7 @@ def compute_pending_fix(cur, store_id, anchor, revive):
+     csv_rows = []
+     moved_contracts = set()
+     n_moved = n_kept = 0
++    n_ended_pending = 0
+     owed_other_amount = 0.0
+     owed_other_contracts = set()
+     upcoming = defaultdict(lambda: [0, 0.0])
+@@ -409,10 +433,52 @@ def compute_pending_fix(cur, store_id, anchor, revive):
+         if nstatus:
+             u["status"] = nstatus
+ 
++    # --- تصنيف البنود/العقود المنتهية --------------------------------
++    # الاقتطاع الفعلي الحديث (deducted في الشهر الحالي أو السابق) يدل على
++    # دوسييه ما زال جارياً حتى لو انتهت خطته الورقية — يُستثنى دائماً.
++    recent_active_items = set()
++    for i in insts:
++        if i["status"] == "deducted" and ym_index(i["y"], i["m"]) >= a_idx - 1:
++            recent_active_items.add(i["item_id"])
++
++    def plan_end_idx(p):
++        """فهرس نهاية خطة البند: أصغر (dfin المخزّن، ddebut + nbr - 1)."""
++        cands = []
++        if p["dfin"]:
++            try:
++                cands.append(ym_index(int(p["dfin"][:4]), int(p["dfin"][5:7])))
++            except (ValueError, TypeError, IndexError):
++                pass
++        if p["ddebut"]:
++            try:
++                y0, m0 = int(p["ddebut"][:4]), int(p["ddebut"][5:7])
++                cands.append(ym_index(*add_months_ym(y0, m0, max(0, p["nbr"] - 1))))
++            except (ValueError, TypeError, IndexError):
++                pass
++        return min(cands) if cands else None
++
++    ongoing_items = {i["item_id"] for i in insts if i["contract_id"] in ongoing_contracts}
++    ended_items = {}          # item_id -> فهرس نهاية الخطة
++    for iid, p in item_plan.items():
++        if iid in ongoing_items or iid in recent_active_items:
++            continue
++        eidx = plan_end_idx(p)
++        if eidx is not None and eidx < a_idx:
++            ended_items[iid] = eidx
++    items_by_contract = defaultdict(set)
++    for i in insts:
++        items_by_contract[i["contract_id"]].add(i["item_id"])
++    ended_contracts = set()
++    for cid_, iids in items_by_contract.items():
++        if cid_ in ongoing_contracts or not iids:
++            continue
++        if all(iid in ended_items for iid in iids):
++            ended_contracts.add(cid_)
++
+     for cid, ilist in sorted(by_contract.items()):
+         if revive:
+             for i in ilist:
+-                if i["status"] in REVIVABLE:
++                if i["status"] in REVIVABLE and i["item_id"] not in ended_items:
+                     i["status"] = "pending"
+                     queue_inst(i, nstatus="pending")
+                     csv_rows.append(["إحياء مرفوض", i["id"], i["reference"], i["name"],
+@@ -420,7 +486,18 @@ def compute_pending_fix(cur, store_id, anchor, revive):
+                                      "rejected -> pending", i["due"], i["due"],
+                                      "مرفوض بلا دفعة — أُعيد لدورية الاقتطاع"])
+ 
+-        pending = [i for i in ilist if i["status"] == "pending"]
++        # الأقساط المعلقة على بنود نشطة فقط تُعاد جدولتها — بنود منتهية تبقى
++        # كما هي (دين تاريخي يُحصَّل يدوياً ولا يدخل الاقتطاع)
++        pending = [i for i in ilist
++                   if i["status"] == "pending" and i["item_id"] not in ended_items]
++        ended_pending = [i for i in ilist
++                         if i["status"] == "pending" and i["item_id"] in ended_items]
++        for i in ended_pending:
++            n_ended_pending += 1
++            csv_rows.append(["عقد منتهٍ — لم يُعَد جدولته", i["id"], i["reference"],
++                             i["name"], i["ccp"], round(i["amount"] or 0, 2),
++                             i["status"], i["due"], i["due"],
++                             "انتهت خطة الدوسييه قبل شهر البدء — يُحصَّل يدوياً"])
+         other_owed = [i for i in ilist if i["status"] in NEVER_REVIVE] + \
+                      ([] if revive else [i for i in ilist if i["status"] == "rejected"])
+         for i in other_owed:
+@@ -455,23 +532,40 @@ def compute_pending_fix(cur, store_id, anchor, revive):
+                     mm[0] += 1
+                     mm[1] += i["amount"] or 0
+ 
+-        owed_n = len(pending) + len(other_owed)
+-        want = "active" if owed_n > 0 else ("completed" if paid_n > 0 else None)
++        owed_n = len(pending) + len(ended_pending) + len(other_owed)
++        if cid in ended_contracts:
++            want = "completed"       # منتهٍ — حتى لو بقي دين يُحصَّل يدوياً
++        else:
++            want = "active" if owed_n > 0 else ("completed" if paid_n > 0 else None)
+         if want and cid in contracts and cid not in ongoing_contracts \
+                 and contracts[cid]["status"] in ("active", "completed") \
+                 and contracts[cid]["status"] != want:
+             flips_contract.append((cid, contracts[cid]["status"], want))
+             contracts[cid]["status"] = want
+ 
+-    ongoing_items = {i["item_id"] for i in insts if i["contract_id"] in ongoing_contracts}
++    # استعادة dfin الحقيقي للبنود المنتهية (قد يكون مزاحاً بإعادة جدولة سابقة)
++    for iid, eidx in ended_items.items():
++        p = item_plan.get(iid)
++        if not p:
++            continue
++        ey, em0 = divmod(eidx, 12)
++        jour_i = next((i["jour"] for i in by_item.get(iid, [])
++                       if i["jour"] and 1 <= i["jour"] <= 31), 10)
++        end_iso = due_str(ey, em0 + 1, jour_i)
++        if p["dfin"] != end_iso:
++            item_dfin[iid] = end_iso
++
+     for iid, ilist in sorted(by_item.items()):
+         if iid not in item_status or item_status[iid] not in ("active", "completed"):
+             continue
+         if iid in ongoing_items:
+             continue
+-        owed_n = sum(1 for i in ilist if i["status"] in OWED_STATUSES)
+-        paid_n = sum(1 for i in ilist if i["status"] in ("deducted", "manual_paid"))
+-        want = "active" if owed_n > 0 else ("completed" if paid_n > 0 else None)
++        if iid in ended_items:
++            want = "completed"       # منتهٍ — تُعلَّم منتهية حتى مع دين متبقٍ
++        else:
++            owed_n = sum(1 for i in ilist if i["status"] in OWED_STATUSES)
++            paid_n = sum(1 for i in ilist if i["status"] in ("deducted", "manual_paid"))
++            want = "active" if owed_n > 0 else ("completed" if paid_n > 0 else None)
+         if want and item_status[iid] != want:
+             flips_item.append((iid, item_status[iid], want))
+             item_status[iid] = want
+@@ -489,6 +583,8 @@ def compute_pending_fix(cur, store_id, anchor, revive):
+             "owed_other_contracts": owed_other_contracts,
+             "upcoming": dict(upcoming),
+             "revived": sum(1 for r in csv_rows if r[0] == "إحياء مرفوض"),
++            "ended_contracts": len(ended_contracts),
++            "ended_pending": n_ended_pending,
+             "total_installments": len(insts),
+         },
+     }
+@@ -532,6 +628,8 @@ def apply_pending_fix(cur, data, store_id, anchor, ts):
+                      "moved_contracts": len(st["moved_contracts"]),
+                      "status_flips": len(data["flips_contract"]),
+                      "item_status_flips": len(data["flips_item"]),
++                     "ended_contracts": st.get("ended_contracts", 0),
++                     "ended_pending": st.get("ended_pending", 0),
+                      "revived_rejected": st["revived"]}, ensure_ascii=False), ts))
+ 
+ 
+@@ -544,6 +642,10 @@ def print_fix_report(data, anchor, dry_run=False):
+     print(f"عقود أعيدت جدولتها لتبدأ من {fmt_ym(*anchor)}: {len(st['moved_contracts'])}")
+     print(f"أقساط أعيدت جدولتها: {st['n_moved']}")
+     print(f"عقود مواعيدها المعلقة مستقبلية سليمة — لم تُمس: {st['n_kept']}")
++    if st.get("ended_contracts"):
++        print(f"عقود منتهية خطة اقتطاعها — بلا إعادة جدولة وعُلّمت «منتهية»: "
++              f"{st['ended_contracts']} عقداً / {st['ended_pending']} قسطاً معلقاً "
++              "(دين تاريخي يُحصَّل يدوياً — لا يدخل الاقتطاع ولا BALAYAGE)")
+     if data["flips_contract"]:
+         to_active = sum(1 for c in data["flips_contract"] if c[2] == "active")
+         to_completed = sum(1 for c in data["flips_contract"] if c[2] == "completed")
+@@ -1252,7 +1354,11 @@ def import_category(cur, args, cfg, store_id, shared, ts):
+                           f"NbEchINI={nb_ini} بلا تواريخ/مبلغ — نُقل كدين واحد")
+ 
+         ddebut_iso = slots[0]["due"] if slots else date_achat
+-        dfin = slots[-1]["due"] if slots else date_achat
++        # dfin = نهاية خطة الاقطاع الحقيقية: DateFin من النظام القديم إن وُجد
++        # (حتى مع أسطر/دفعات زائدة بعد الخطة) — وإلا آخر شهر في الخطة المحسوبة.
++        # هذا التاريخ هو مرجع «انتهاء الدوسييه» لاحقاً في خطوة الإصلاح الختامية.
++        dfin = dfin_old if (dfin_old and ddebut_iso and dfin_old >= ddebut_iso) \
++            else (slots[-1]["due"] if slots else date_achat)
+ 
+         # --- المرجع الظاهر: فئة 10 كما هي، فئة 30 ببادئة مميزة.
+         # المرجع الظاهر فريد إجبارياً في البرنامج (فهرس فريد على reference) —
+diff --git a/src/pages/DebitsPage.tsx b/src/pages/DebitsPage.tsx
+index 8b04e21..5fff5fa 100644
+--- a/src/pages/DebitsPage.tsx
++++ b/src/pages/DebitsPage.tsx
+@@ -85,8 +85,8 @@ const STATUS_FILTER_BUTTONS: ReadonlyArray<{
+ 
+ // علامة الإصدار المتوقعة من debits.service.ts — إن غابت أو اختلفت القيمة
+ // المعادة في نتيجة getMonthly فالنسخة المشغّلة قديمة ولا تدعم فلتر
+-// الحالة/الفئة، ويظهر تحذير أصفر على الشاشة تلقائيًا.
+-const EXPECTED_SERVICE_VERSION = "v3-status-filter";
++// الحالة/الفئة وحاجز العقود المنتهية، ويظهر تحذير أصفر على الشاشة تلقائيًا.
++const EXPECTED_SERVICE_VERSION = "v4-expired-guard";
+ 
+ // ============================================================
+ // Page — DebitsPage
+@@ -394,7 +394,7 @@ export function DebitsPage() {
+           </span>{" "}
+           استبدل الملفين{" "}
+           <code className="font-mono">debits.service.ts</code> و{" "}
+-          <code className="font-mono">debits.schema.ts</code> بالنسخة v3 المرسلة
++          <code className="font-mono">debits.schema.ts</code> بالنسخة v4 المرسلة
+           ثم أعد تشغيل التطبيق بالكامل — كود main لا يُحمّل ساخنًا.
+         </div>
+       )}
