@@ -50,6 +50,8 @@ export const IPC_CHANNELS = {
   CONTRACTS_GET: "contracts:get",
   CONTRACT_ITEMS_GET_BY_CONTRACT: "contractItems:getByContract",
   CONTRACT_ITEMS_DELETE: "contractItems:delete",
+  // دفعات (أقساط) عقد — قسم «دفعات العقد» في صفحة العقود
+  CONTRACTS_GET_INSTALLMENTS: "contracts:getInstallments",
 
   // debits — الدورة الشهرية
   DEBITS_GET_MONTHLY: "debits:getMonthly",
@@ -832,6 +834,8 @@ export interface IpcContract {
   "contracts:get": { input: ByIdInput; output: Contract };
   "contractItems:getByContract": { input: ByIdInput; output: ContractItem[] };
   "contractItems:delete": { input: ByIdInput; output: SuccessResult };
+  // دفعات (أقساط) عقد — كل أقساط بنود العقد (الأصل المقسّم مستبعد)
+  "contracts:getInstallments": { input: ByIdInput; output: Installment[] };
 
   // categories — فئات الاقتطاع
   "categories:list": {
