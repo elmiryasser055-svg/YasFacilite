@@ -18,6 +18,7 @@
 //   - customers:search        → اختيار الزبون
 //   - contracts:getByCustomer  → عقود زبون (مُجمّعة حسب السنة)
 //   - contractItems:getByContract → بنود عقد
+//   - contracts:getInstallments → دفعات العقد (الأقساط) عند تحديد عقد
 //   - contracts:createItem     → إضافة بند (عبر المكوّن المشترك)
 //   - contractItems:delete     → حذف بند مع أقساطه
 //   - categories:list          → فئات الاقتطاع (عرض فئة كل بند + حسابها)
@@ -61,13 +62,15 @@ import {
   useDebounce,
   useCan,
 } from "../hooks";
-import { formatDzd, formatDate } from "../lib/format";
+import { formatDzd, formatDzdInt, formatDate } from "../lib/format";
 import { ipcErrorMessage } from "../lib/translateError";
 import type {
   CategoryResult,
   Customer,
   Contract,
   ContractItem,
+  Installment,
+  InstallmentStatus,
 } from "../types";
 
 // ============================================================
@@ -103,6 +106,7 @@ export function ContractsPage() {
     onSuccess: () => {
       toast.success(t("contracts.deleted"));
       invalidateIpcQueryPrefix(`contractItems:getByContract:${selectedContract?.id}`);
+      invalidateIpcQueryPrefix(`contracts:getInstallments:${selectedContract?.id}`);
       invalidateIpcQueryPrefix(`contracts:getByCustomer:${selectedCustomer?.id}`);
       setDeleteTarget(null);
     },
@@ -185,6 +189,11 @@ export function ContractsPage() {
         onDeleteItem={setDeleteTarget}
       />
 
+      {/* دفعات العقد المختار — كل أقساط بنوده مع حالتها */}
+      {selectedContract && (
+        <ContractInstallments contract={selectedContract} />
+      )}
+
       {/* نافذة إضافة بند — المكوّن المشترك */}
       {showCreateModal && (
         <CreateContractItemModal
@@ -192,11 +201,14 @@ export function ContractsPage() {
           onClose={() => setShowCreateModal(false)}
           onSuccess={() => {
             setShowCreateModal(false);
-            // إعادة جلب عقود الزبون + البنود
+            // إعادة جلب عقود الزبون + البنود + الدفعات
             invalidateIpcQueryPrefix(`contracts:getByCustomer:${selectedCustomer.id}`);
             if (selectedContract) {
               invalidateIpcQueryPrefix(
                 `contractItems:getByContract:${selectedContract.id}`
+              );
+              invalidateIpcQueryPrefix(
+                `contracts:getInstallments:${selectedContract.id}`
               );
             }
           }}
@@ -648,6 +660,177 @@ function ContractItemsTable({
 }
 
 // ============================================================
+// دفعات العقد (الأقساط) — تظهر عند تحديد زبون ثم عقد
+// ============================================================
+// كل أقساط بنود العقد المختار بجلبها من contracts:getInstallments:
+//   - الأصل المقسّم (status="split") مستبعد server-side — أجزاؤه
+//     تظهر مكانها بمراجع FP...-N وشارة «جزء i من N».
+//   - الملخص: عدد الأقساط + الإجمالي + المقتطع (deducted + manual_paid)
+//     + المعلّق — نفس حسابات تقارير التحصيل.
+//   - ربط القسط ببند عقده عبر المرجع: أجزاء التقسيم تحمل مرجع الأصل
+//     مضافًا إليه "-N" لذا نُقارن بالجزء قبل الشرطة.
+function ContractInstallments({ contract }: { contract: Contract }) {
+  const { t } = useTranslation();
+
+  // دفعات (أقساط) العقد
+  const {
+    data: installments,
+    isLoading,
+    error,
+  } = useIpcQuery(
+    "contracts:getInstallments",
+    { id: contract.id },
+    { cacheKey: `contracts:getInstallments:${contract.id}` }
+  );
+
+  const list = installments ?? [];
+
+  // ملخص الدفعات — المحصّل = deducted + manual_paid (نفس تقارير التحصيل)
+  const totals = { count: list.length, total: 0, collected: 0, pending: 0 };
+  for (const inst of list) {
+    totals.total += inst.amount;
+    if (inst.status === "deducted" || inst.status === "manual_paid") {
+      totals.collected += inst.amount;
+    } else if (inst.status === "pending") {
+      totals.pending += inst.amount;
+    }
+  }
+
+  // بنود العقد — لعرض اسم الجهاز تحت مرجع كل قسط
+  const { data: items } = useIpcQuery(
+    "contractItems:getByContract",
+    { id: contract.id },
+    { cacheKey: `contractItems:getByContract:${contract.id}` }
+  );
+  const itemsByReference = new Map<string, ContractItem>(
+    (items ?? []).map((i) => [i.reference, i] as const)
+  );
+
+  const columns: Column<Installment>[] = [
+    {
+      key: "item",
+      header: t("contracts.reference"),
+      sortValue: (i) => i.reference,
+      render: (i) => {
+        const item = itemsByReference.get(i.reference.split("-")[0]);
+        return (
+          <div className="min-w-0">
+            <p
+              className="truncate font-mono text-sm font-semibold text-[var(--text-primary)]"
+              dir="ltr"
+            >
+              {i.reference}
+            </p>
+            {item && (
+              <p className="truncate text-xs text-[var(--text-muted)]">
+                {item.productNameSnapshot}
+              </p>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: "sortOrder",
+      header: t("contracts.installmentNo"),
+      sortValue: (i) => i.sortOrder,
+      render: (i) => (
+        <div className="text-sm text-[var(--text-primary)]">
+          <span className="font-semibold">{i.sortOrder}</span>
+          {i.splitIndex != null && i.splitTotal != null && (
+            <span className="ms-1.5 text-xs text-[var(--text-muted)]">
+              ({t("debits.partOf", { index: i.splitIndex, total: i.splitTotal })})
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "amount",
+      header: t("contracts.amount"),
+      sortValue: (i) => i.amount,
+      align: "end",
+      render: (i) => (
+        <span className="font-semibold text-[var(--text-primary)]">
+          {formatDzd(i.amount)}
+        </span>
+      ),
+    },
+    {
+      key: "dueDate",
+      header: t("contracts.dueDate"),
+      sortValue: (i) => i.dueDate,
+      render: (i) => (
+        <span className="font-mono text-sm text-[var(--text-secondary)]">
+          {formatDate(i.dueDate)}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: t("contracts.status"),
+      sortValue: (i) => i.status,
+      render: (i) => <InstallmentStatusBadge status={i.status} />,
+    },
+  ];
+
+  return (
+    <Card className="!p-0">
+      <CardHeader
+        title={t("contracts.installmentsTitle")}
+        description={t("contracts.installmentsDesc")}
+        className="px-4 pt-4"
+      />
+      <CardContent className="!pt-0">
+        <DataTable<Installment>
+          columns={columns}
+          rows={list}
+          rowKey={(i) => i.id}
+          isLoading={isLoading}
+          loadingRows={4}
+          emptyTitle={t("contracts.noInstallments")}
+          emptyIcon={<Receipt className="h-8 w-8" />}
+          toolbar={
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--text-muted)]">
+              <span className="flex items-center gap-1.5">
+                <Receipt className="h-4 w-4" />
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {totals.count}
+                </span>
+                <span>{t("contracts.installment")}</span>
+              </span>
+              <span>
+                {t("contracts.totalAll")}:{" "}
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {formatDzdInt(totals.total)}
+                </span>
+              </span>
+              <span>
+                {t("debits.status.deducted")}:{" "}
+                <span className="font-semibold text-[var(--color-success-600)]">
+                  {formatDzdInt(totals.collected)}
+                </span>
+              </span>
+              <span>
+                {t("debits.status.pending")}:{" "}
+                <span className="font-semibold text-[var(--color-warning-600)]">
+                  {formatDzdInt(totals.pending)}
+                </span>
+              </span>
+            </div>
+          }
+        />
+        {error && (
+          <p className="mt-2 text-sm text-[var(--color-danger-600)]">
+            {ipcErrorMessage(error, t)}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ============================================================
 // Helpers مشتركة
 // ============================================================
 
@@ -657,6 +840,22 @@ function ContractStatusBadge({ status }: { status: Contract["status"] }) {
   if (status === "active") return <Badge color="green">{t("contracts.statusActive")}</Badge>;
   if (status === "completed") return <Badge color="blue">{t("contracts.statusCompleted")}</Badge>;
   return <Badge color="red">{t("contracts.statusCancelled")}</Badge>;
+}
+
+// شارة حالة القسط — نفس ألوان وترجمات شاشة الاقتطاعات (debits.status.*)
+function InstallmentStatusBadge({ status }: { status: InstallmentStatus }) {
+  const { t } = useTranslation();
+  const colorMap: Record<InstallmentStatus, "green" | "blue" | "amber" | "red" | "coral"> = {
+    pending: "amber",
+    deducted: "green",
+    rejected: "red",
+    opposition: "coral",
+    account_closed: "red",
+    manual_paid: "blue",
+    // أصل مقسّم — لا يصل أصلًا (مُستبعد server-side) — للاتمامة فقط
+    split: "blue",
+  };
+  return <Badge color={colorMap[status]}>{t(`debits.status.${status}` as never)}</Badge>;
 }
 
 // يترجم رسالة خطأ من الـ backend (مفاتيح validation أو رسائل عربية مباشرة)
