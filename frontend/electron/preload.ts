@@ -33,6 +33,8 @@ const ALLOWED_CHANNELS: string[] = [
   "contracts:get",
   "contractItems:getByContract",
   "contractItems:delete",
+  // دفعات (أقساط) عقد — قسم «دفعات العقد» في صفحة العقود
+  "contracts:getInstallments",
   // debits
   "debits:getMonthly",
   "debits:exportBalayage",

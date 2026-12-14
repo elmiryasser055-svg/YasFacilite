@@ -25,9 +25,13 @@ export function registerContractsIpcHandlers() {
     withErrorHandling("contractItems:getByContract", controller.getItemsByContractController)(input)
   );
 
+  // دفعات (أقساط) عقد — قسم «دفعات العقد» في صفحة العقود
+  ipcMain.handle("contracts:getInstallments", (_e, input) =>
+    withErrorHandling("contracts:getInstallments", controller.getInstallmentsByContractController)(input)
+  );
+
   // حذف بند
   ipcMain.handle("contractItems:delete", (_e, input) =>
     withErrorHandling("contractItems:delete", controller.deleteContractItemController)(input)
   );
 }
-

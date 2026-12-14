@@ -41,6 +41,14 @@ export const getItemsByContractController = requireAuth(async (input, session) =
   )(input)
 );
 
+// دفعات (أقساط) عقد — تُعرض في صفحة العقود عند اختيار زبون ثم عقد.
+// رؤية لكل الأدوار (مثل بنود العقد) — لا تعديل هنا.
+export const getInstallmentsByContractController = requireAuth(async (input, session) =>
+  withValidation(contractIdSchema, (validInput) =>
+    contractsService.getInstallmentsByContract(validInput.id, session)
+  )(input)
+);
+
 // حذف بند
 export const deleteContractItemController = requireAuth(
   requirePermission("contracts.delete", async (input, session) =>
@@ -49,4 +57,3 @@ export const deleteContractItemController = requireAuth(
     )(input)
   )
 );
-

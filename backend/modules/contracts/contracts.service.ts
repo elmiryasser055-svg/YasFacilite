@@ -1,5 +1,5 @@
 
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, isNull, ne } from "drizzle-orm";
 import { getDb } from "../../lib/db";
 import {
   contracts,
@@ -412,6 +412,64 @@ export async function getItemsByContract(
     )
     .orderBy(contractItems.suffix)
     .all();
+}
+
+// ============================================================
+// getInstallmentsByContract — دفعات (أقساط) عقد
+// ============================================================
+// كل أقساط بنود العقد مرتّبة حسب المرجع ثم رقم القسط — تُعرض في
+// صفحة العقود عند اختيار زبون ثم عقد (قسم «دفعات العقد»).
+// [تقسيم الاقتطاع] نستبعد الأصول المقسّمة (status="split") — أجزاؤها
+// تظهر مكانها كسطور مستقلة بمراجع FP...-N (نفس سلوك debits:getMonthly).
+// الربط بـ contract_items غير المحذوفة دفاعي إضافي: الأقساط تُحذف
+// cascade مع البند أصلًا.
+export async function getInstallmentsByContract(
+  contractId: number,
+  session: Session
+) {
+  const db = getDb();
+
+  // التحقق من وجود العقد ضمن هذا المحل (يمنع قراءة عقد محل آخر)
+  const contract = db
+    .select({ id: contracts.id })
+    .from(contracts)
+    .where(
+      and(
+        eq(contracts.id, contractId),
+        eq(contracts.storeId, session.storeId),
+        isNull(contracts.deletedAt)
+      )
+    )
+    .limit(1)
+    .all()[0];
+
+  if (!contract) {
+    throw new NotFoundError("العقد غير موجود.");
+  }
+
+  return db
+    .select({ installment: installments })
+    .from(installments)
+    .innerJoin(
+      contractItems,
+      and(
+        eq(installments.contractItemId, contractItems.id),
+        eq(contractItems.storeId, session.storeId),
+        isNull(contractItems.deletedAt)
+      )
+    )
+    .where(
+      and(
+        eq(installments.storeId, session.storeId),
+        eq(installments.contractId, contractId),
+        ne(installments.status, "split")
+      )
+    )
+    // ترتيب ثانوي بالمرجع ثم رقم القسط: أقساط كل بند متجاورة،
+    // وأجزاء التقسيم (-1، -2...) تظهر متجاورة تحت بند نفسها.
+    .orderBy(installments.reference, installments.sortOrder, installments.splitIndex)
+    .all()
+    .map((r) => r.installment);
 }
 
 // ============================================================
