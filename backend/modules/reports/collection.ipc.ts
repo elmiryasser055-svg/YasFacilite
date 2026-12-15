@@ -1,17 +1,14 @@
-
+// backend/modules/reports/collection.ipc.ts
+// بعد تنظيف القنوات الميتة (getCollectionStats / getCollectionTrend
+// لم تستدعِهما الواجهة يومًا وحُذفت مع خدماتها وتخطيطها هنا)، بقي
+// تسجيل قناة واحدة فقط تستهلكها الواجهة فعليًا.
 import { ipcMain } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
 import { withErrorHandling } from "../../middleware/ipcErrorHandler";
-import {
-  getCollectionStats,
-  getCollectionTrend,
-  getReceivablesByCustomer,
-} from "./collection.controller";
+import { getReceivablesByCustomer } from "./collection.controller";
 
-// القنوات نصيًا لتطابق types/ipc.ts
+// القناة نصيًا لتطابق types/ipc.ts
 const CHANNELS = {
-  STATS: "reports:getCollectionStats",
-  TREND: "reports:getCollectionTrend",
   RECEIVABLES: "reports:getReceivablesByCustomer",
 } as const;
 
@@ -26,8 +23,6 @@ function wrap<TInput, TOutput>(
 }
 
 export function registerCollectionReportsIpc(): void {
-  ipcMain.handle(CHANNELS.STATS, wrap(CHANNELS.STATS, getCollectionStats));
-  ipcMain.handle(CHANNELS.TREND, wrap(CHANNELS.TREND, getCollectionTrend));
   ipcMain.handle(
     CHANNELS.RECEIVABLES,
     wrap(CHANNELS.RECEIVABLES, getReceivablesByCustomer)
