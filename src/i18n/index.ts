@@ -7,6 +7,9 @@ import { initReactI18next } from "react-i18next";
 
 import { ar } from "./locales/ar";
 import { fr } from "./locales/fr";
+// إضافة قسم العقود للهيكل الجديد (عربية + فرنسية) — تُدمج فوق
+// namespace "contracts" لكل لغة في resources أدناه.
+import { arContractsUi, frContractsUi } from "./locales/contractsUi";
 
 import type { Language } from "../types";
 
@@ -49,13 +52,18 @@ export type Namespace = (typeof NAMESPACES)[number];
 // ============================================================
 void i18n.use(initReactI18next).init({
   resources: {
-    ar: { ...flatten(ar) },
-    fr: { ...flatten(fr) },
+    // حزمة كل لغة + مفاتيح قسم العقود الجديدة (contractsUi) فوق namespace contracts
+    ar: {
+      ...flatten({ ...ar, contracts: { ...ar.contracts, ...arContractsUi } }),
+    },
+    fr: {
+      ...flatten({ ...fr, contracts: { ...fr.contracts, ...frContractsUi } }),
+    },
   },
   // اللغة الابتدائية من التخزين المحلي (yasfacilite.lang) — كانت ثابتة
   // "ar" فكان اختيار اللغة لا يُستعاد بعد إعادة تشغيل التطبيق.
   // getInitialLanguage معرّفة لاحقًا في هذا الملف (function declaration
-  // → hoisted فيتاح استدعاؤها هنا).
+  // → hoisted فيتاح استدعائها هنا).
   lng: getInitialLanguage(),
   fallbackLng: FALLBACK_LANGUAGE,
   defaultNS: "common",
