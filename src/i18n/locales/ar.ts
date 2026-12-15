@@ -284,6 +284,8 @@ export const ar = {
     month: "الشهر",
     year: "السنة",
     allCategories: "كل الفئات",
+    search: "بحث",
+    searchPlaceholder: "ابحث بالاسم أو حساب CCP...",
     staleBackendWarning:
       "نسخة خدمة الاقتطاع في الخلفية قديمة: فلتر الفئة وتوجيه CompteB لحساب الفئة لن يعمل. انسخ backend/modules/debits/debits.service.ts و debits.schema.ts من ملفات التسليم ثم أعد تشغيل التطبيق.",
     split: "تقسيم",
