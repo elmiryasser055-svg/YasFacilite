@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
@@ -12,11 +12,13 @@ import {
   Package,
   Percent,
   Receipt,
+  Search,
   ShieldAlert,
   TrendingUp,
   UserX,
   Users,
   Wallet,
+  X,
   XCircle,
 } from "lucide-react";
 
@@ -26,6 +28,7 @@ import { PageHeader } from "../components/layout/PageHeader";
 import {
   Label,
   Select,
+  Input,
   DataTable,
   Card,
   CardContent,
@@ -34,7 +37,7 @@ import {
   type Column,
   type SelectOption,
 } from "../components/ui";
-import { useIpcQuery, useCan } from "../hooks";
+import { useIpcQuery, useCan, useDebounce } from "../hooks";
 import { formatDzd, formatDate } from "../lib/format";
 import type {
   ProfitReport,
@@ -50,6 +53,7 @@ import type {
   StatusStat,
   CustomerReceivable,
   ReceivableSeverity,
+  DelinquentCustomer,
 } from "../types/ipc";
 
 // ============================================================
@@ -92,6 +96,13 @@ export function ReportsPage() {
       id: "outstanding",
       label: t("reports.outstanding"),
       icon: <AlertTriangle className="h-4 w-4" />,
+      disabled: false,
+      children: null as React.ReactNode,
+    },
+    {
+      id: "delinquent",
+      label: t("reports.delinquentTab"),
+      icon: <UserX className="h-4 w-4" />,
       disabled: false,
       children: null as React.ReactNode,
     },
@@ -143,6 +154,8 @@ export function ReportsPage() {
           <ReceivablesByCustomerSection />
         </div>
       )}
+
+      {activeTab === "delinquent" && <DelinquentCustomersSection />}
 
       {activeTab === "risk" && <RiskCustomersSection />}
 
@@ -851,6 +864,330 @@ function RiskCustomersSection() {
           </div>
         }
       />
+    </div>
+  );
+}
+
+// ============================================================
+// قسم الزبائن المتوقفين عن الدفع — عقودهم ودفعاتهم ومتبقيهم
+// تعريف المتوقف: لديه أقساط فات استحقاقها ولم تُحصّل بعد (معلّقة أو
+// محجوبة). الإجماليات (إجمالي الدين وغيره) تُحسب في الباكند فوق كل
+// الزبائن المطابقين — لا صفحة العرض فقط.
+// البحث بالاسم أو CCP + فلترة بالحالة والفترة، مع ترقيم من الباكند.
+// ============================================================
+function DelinquentCustomersSection() {
+  const { t } = useTranslation();
+  const [searchInput, setSearchInput] = useState<string>("");
+  const { debounced: debouncedSearch } = useDebounce(searchInput.trim(), 300);
+  const [severity, setSeverity] = useState<"all" | ReceivableSeverity>("all");
+  const [months, setMonths] = useState<number>(0); // 0 = كل الفترات
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
+
+  // إعادة الترقيم عند تغيير الفلترة أو البحث
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, severity, months]);
+
+  const searchParam = debouncedSearch || undefined;
+  const { data, isLoading } = useIpcQuery(
+    "reports:getDelinquentCustomers",
+    { search: searchParam, severity, months, page, pageSize },
+    {
+      cacheKey: `reports:getDelinquentCustomers:${severity}:${months}:${
+        searchParam ?? ""
+      }:${page}`,
+    }
+  );
+
+  const result = data;
+  const items: DelinquentCustomer[] = result?.items ?? [];
+  const totals = result?.totals;
+
+  const periodOptions: SelectOption[] = [
+    { value: 0, label: t("reports.delinquent.periodAll") },
+    ...[3, 6, 12].map((m) => ({
+      value: m,
+      label: t("reports.lastNMonths", { count: m }),
+    })),
+  ];
+
+  // فلتر الحالة — الكل / فائت / مرفوض / معارضة / حساب مغلق
+  const severityFilters: { value: "all" | ReceivableSeverity; labelKey: string }[] = [
+    { value: "all", labelKey: "reports.delinquent.severityAll" },
+    { value: "missed", labelKey: "reports.status.pending" },
+    { value: "rejected", labelKey: "reports.status.rejected" },
+    { value: "opposition", labelKey: "reports.status.opposition" },
+    { value: "account_closed", labelKey: "reports.status.account_closed" },
+  ];
+
+  // شارة أسوأ حالة — نفس التسميات المستعملة في بقية الأقسام
+  const severityMeta: Record<ReceivableSeverity, { label: string; className: string }> = {
+    account_closed: {
+      label: t("reports.status.account_closed"),
+      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
+    },
+    opposition: {
+      label: t("reports.status.opposition"),
+      className: "text-[var(--color-warning-600)] bg-[var(--color-warning-100)]",
+    },
+    rejected: {
+      label: t("reports.status.rejected"),
+      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
+    },
+    missed: {
+      label: t("reports.status.pending"),
+      className: "text-[var(--color-primary-600)] bg-[var(--color-primary-100)]",
+    },
+  };
+
+  const columns: Column<DelinquentCustomer>[] = [
+    {
+      key: "customerName",
+      header: t("reports.customer"),
+      sortValue: (c) => c.customerName,
+      render: (c) => (
+        <div className="flex items-center gap-2">
+          <UserX className="h-4 w-4 shrink-0 text-[var(--color-danger-600)]" />
+          <span className="font-medium text-[var(--text-primary)]">{c.customerName}</span>
+        </div>
+      ),
+    },
+    {
+      key: "ccp",
+      header: "CCP",
+      sortValue: (c) => c.ccp,
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">
+          {c.ccp}
+          {c.ccpKey ? `/${c.ccpKey}` : ""}
+        </span>
+      ),
+    },
+    {
+      key: "contractsCount",
+      header: t("reports.delinquent.contracts"),
+      sortValue: (c) => c.contractsCount,
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-secondary)]">
+          {c.contractRefs.length > 0 ? c.contractRefs.join(" · ") : "—"}
+        </span>
+      ),
+    },
+    {
+      key: "worstSeverity",
+      header: t("reports.delinquent.worstStatus"),
+      sortValue: (c) => c.worstSeverity,
+      render: (c) => (
+        <span
+          className={
+            "rounded-full px-2 py-0.5 text-xs " +
+            severityMeta[c.worstSeverity].className
+          }
+        >
+          {severityMeta[c.worstSeverity].label}
+        </span>
+      ),
+    },
+    {
+      key: "overdueCount",
+      header: t("reports.delinquent.overdue"),
+      sortValue: (c) => c.overdueAmount,
+      align: "end",
+      render: (c) => (
+        <div>
+          <div className="font-semibold text-[var(--color-danger-600)]">
+            {formatDzd(c.overdueAmount)}
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)]">
+            {c.overdueCount} {t("reports.delinquent.installmentsUnit")}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "paidAmount",
+      header: t("reports.delinquent.paid"),
+      sortValue: (c) => c.paidAmount,
+      align: "end",
+      render: (c) => (
+        <div>
+          <div className="font-semibold text-[var(--color-success-600)]">
+            {formatDzd(c.paidAmount)}
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)]">
+            {c.paidCount} {t("reports.delinquent.installmentsUnit")}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "remainingAmount",
+      header: t("reports.delinquent.remaining"),
+      sortValue: (c) => c.remainingAmount,
+      align: "end",
+      render: (c) => (
+        <div>
+          <div className="font-bold text-[var(--text-primary)]">
+            {formatDzd(c.remainingAmount)}
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)]">
+            {c.remainingCount} {t("reports.delinquent.installmentsUnit")}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "oldestDueDate",
+      header: t("reports.delinquent.oldestDue"),
+      sortValue: (c) => c.oldestDueDate ?? "",
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">
+          {c.oldestDueDate ? formatDate(c.oldestDueDate) : "—"}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {/* الفلترة: بحث بالاسم أو CCP + الحالة + الفترة */}
+      <Card>
+        <CardContent>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="delinquent-search">{t("reports.delinquent.search")}</Label>
+              <div className="relative w-full">
+                <span className="pointer-events-none absolute inset-y-0 inline-start-0 flex items-center ps-3 text-[var(--text-muted)]">
+                  <Search className="h-4 w-4" />
+                </span>
+                <Input
+                  id="delinquent-search"
+                  type="text"
+                  className="ps-10 pe-10"
+                  placeholder={t("reports.delinquent.searchPlaceholder")}
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                />
+                {searchInput && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchInput("")}
+                    className="absolute inset-y-0 inline-end-0 flex items-center pe-3 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    aria-label={t("common.cancel")}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+            <div>
+              <Label>{t("reports.delinquent.period")}</Label>
+              <Select
+                options={periodOptions}
+                value={months}
+                onChange={(e) => setMonths(Number(e.target.value))}
+              />
+            </div>
+          </div>
+
+          {/* فلتر الحالة — أزرار: الكل / فائت / مرفوض / معارضة / حساب مغلق */}
+          <div className="mt-4">
+            <Label>{t("reports.delinquent.filterStatus")}</Label>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {severityFilters.map((btn) => {
+                const active = severity === btn.value;
+                return (
+                  <button
+                    key={btn.value}
+                    type="button"
+                    onClick={() => setSeverity(btn.value)}
+                    className={
+                      "rounded-full border px-4 py-1.5 text-sm font-medium transition-colors " +
+                      (active
+                        ? "border-[var(--color-primary-600)] bg-[var(--color-primary-600)] text-white shadow-sm"
+                        : "border-[var(--border-light)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]")
+                    }
+                  >
+                    {t(btn.labelKey as never)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {isLoading && <SectionSkeleton rows={3} />}
+
+      {!isLoading && totals && (
+        <>
+          {/* بطاقات الإجماليات — فوق كل الزبائن المطابقين لا صفحة العرض */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <SummaryCard
+              icon={<Users className="h-5 w-5" />}
+              label={t("reports.delinquent.customersCard")}
+              value={String(totals.customers)}
+              color="danger"
+            />
+            <SummaryCard
+              icon={<Wallet className="h-5 w-5" />}
+              label={t("reports.delinquent.debtCard")}
+              value={formatDzd(totals.remainingAmount)}
+              hint={`${t("reports.delinquent.overdueHint")}: ${formatDzd(totals.overdueAmount)}`}
+              color="warning"
+            />
+            <SummaryCard
+              icon={<AlertTriangle className="h-5 w-5" />}
+              label={t("reports.delinquent.overdueCard")}
+              value={formatDzd(totals.overdueAmount)}
+              hint={`${totals.overdueCount} ${t("reports.delinquent.installmentsUnit")}`}
+              color="danger"
+            />
+            <SummaryCard
+              icon={<Banknote className="h-5 w-5" />}
+              label={t("reports.delinquent.paidCard")}
+              value={formatDzd(totals.paidAmount)}
+              hint={`${totals.paidCount} ${t("reports.delinquent.installmentsUnit")}`}
+              color="success"
+            />
+          </div>
+
+          <DataTable<DelinquentCustomer>
+            columns={columns}
+            rows={items}
+            rowKey={(c) => c.customerId}
+            isLoading={isLoading}
+            loadingRows={6}
+            emptyTitle={t("reports.delinquent.noDelinquent")}
+            emptyDescription={t("reports.delinquent.delinquentHint")}
+            emptyIcon={<CheckCircle2 className="h-8 w-8" />}
+            pagination={{
+              page,
+              pageSize,
+              total: result?.total ?? 0,
+              totalPages: result?.totalPages ?? 1,
+              onPageChange: setPage,
+            }}
+            toolbar={
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--text-muted)]">
+                <span className="flex items-center gap-2">
+                  <Users className="h-4 w-4" />
+                  <span>
+                    {totals.customers} {t("reports.customer")}
+                  </span>
+                </span>
+                <span>
+                  {t("reports.delinquent.debtCard")}{" "}
+                  <b className="text-[var(--color-danger-600)]">
+                    {formatDzd(totals.remainingAmount)}
+                  </b>
+                </span>
+              </div>
+            }
+          />
+        </>
+      )}
     </div>
   );
 }
