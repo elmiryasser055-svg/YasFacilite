@@ -742,7 +742,7 @@ async function run() {
   console.log(
     failures === 0
       ? "\n✓ كل الفحوص ناجحة"
-      : `\n✗ ${failures} فحص فاشل"
+      : `\n✗ ${failures} فحص فاشل`
   );
   process.exit(failures === 0 ? 0 : 1);
 }
