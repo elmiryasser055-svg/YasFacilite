@@ -86,6 +86,8 @@ export async function getProfitReport(year: number, session: Session) {
 //   2) totalRejected أصبح مبلغًا (كان عددًا) — العدد الآن rejectedCount.
 //   3) إضافة: totalDue / collected / collectionRate / statuses[] /
 //      jourPrelBreakdown (J10 و J30 منفصلين).
+//   4) استبعاد الأقساط المحذوفة (deletedAt) — اتساقًا مع بقية التقارير
+//      (المتأخرات حسب الزبون والمتوقفون عن الدفع تستبعدها أصلًا).
 
 const monthlySummarySchema = z.object({
   month: z.number().int().min(1).max(12),
@@ -111,7 +113,8 @@ export async function getMonthlySummary(
         eq(installments.storeId, session.storeId),
         eq(installments.dueMonth, month),
         eq(installments.dueYear, year),
-        ne(installments.status, "split")
+        ne(installments.status, "split"),
+        isNull(installments.deletedAt) // القسط المحذوف لا يُحسب في الملخص
       )
     )
     .all();
@@ -187,6 +190,7 @@ export async function getMonthlySummary(
 // ============================================================
 // الغرض: كشف فورًا أي شهر ضعف فيه التحصيل، ومقارنة الدورة عبر السنة.
 // الأشهر بلا أقساط تُعاد بأصفار حتى يبقى الرسم مستمرًا 1..12.
+// الأقساط المحذوفة (deletedAt) مستبعدة — اتساقًا مع الملخص الشهري.
 
 const yearTrendSchema = z.object({
   year: z.number().int().min(2020).max(2099),
@@ -206,7 +210,8 @@ export async function getYearTrend(year: number, session: Session) {
       and(
         eq(installments.storeId, session.storeId),
         eq(installments.dueYear, year),
-        ne(installments.status, "split")
+        ne(installments.status, "split"),
+        isNull(installments.deletedAt) // القسط المحذوف لا يُحسب في الاتجاه
       )
     )
     .all();
@@ -238,10 +243,18 @@ export async function getYearTrend(year: number, session: Session) {
 // ============================================================
 // getOutstandingReport — المتأخرات وأعمارها
 // ============================================================
-// المستحقات المعلّقة (pending) مقسمة إلى:
-//   - overdue: فات تاريخ استحقاقها (المتأخرات الحقيقية)
-//   - dueThisMonth: مستحق هذا الشهر (لم يُقتطع بعد — طبيعي قبل يوم الاقتطاع)
-//   - upcoming: قادم (أشهر لاحقة)
+// تعريف «المتأخر» موحّد مع «المتأخرات حسب الزبون» و«المتوقفون عن
+// الدفع»: كل قسط غير محصّل (pending / rejected / opposition /
+// account_closed) فات تاريخ استحقاقه — بلا أقساط محذوفة ولا split.
+// كان التعريف القديم «pending فقط»، فكانت بطاقة «متأخرات فات
+// استحقاقها» أصغر من مجموع جدول الزبائن في التبويب نفسه — تعارض
+// أرقام واضح للمستخدم، أُصلح هنا بتوحيد الحالات الأربع.
+// البطاقات الثلاث متفريقلة (كل قسط يظهر في بطاقة واحدة فقط):
+//   - overdue: غير محصّل فات استحقاقه (الحالات الأربع)
+//   - dueThisMonth: معلّق لم يحن اقتطاعه بعد وسيُقتطع في بقية الشهر
+//   - upcoming: معلّق استحقاقه في الأشهر اللاحقة
+// (القديم: dueThisMonth كانت تشمل المتأخر داخل الشهر الحالي، و
+//  upcoming تشمل بقية الشهر الحالي — فالقسط الواحد يُحسب مرتين.)
 // أعمار المتأخرات: 1-30 / 31-60 / 61-90 / +90 يومًا من تاريخ الاستحقاق.
 // المقارنة نصية على ISO (yyyy-mm-dd) — التخزين بهذه الصيغة فالترتيب صحيح.
 
@@ -256,6 +269,7 @@ export async function getOutstandingReport(session: Session) {
 
   const rows = db
     .select({
+      status: installments.status,
       amount: installments.amount,
       dueDate: installments.dueDate,
       dueMonth: installments.dueMonth,
@@ -265,16 +279,35 @@ export async function getOutstandingReport(session: Session) {
     .where(
       and(
         eq(installments.storeId, session.storeId),
-        eq(installments.status, "pending")
+        // نفس حالات «غير المحصّل» في المتأخرات حسب الزبون والمتوقفين عن الدفع
+        inArray(installments.status, [
+          "pending",
+          "rejected",
+          "opposition",
+          "account_closed",
+        ]),
+        isNull(installments.deletedAt) // القسط المحذوف لا يُحسب متأخرًا
       )
     )
     .all();
 
   const overdue = rows.filter((r) => r.dueDate < todayIso);
   const dueThisMonth = rows.filter(
-    (r) => r.dueMonth === nowMonth && r.dueYear === nowYear
+    (r) =>
+      r.status === "pending" &&
+      r.dueDate >= todayIso &&
+      r.dueMonth === nowMonth &&
+      r.dueYear === nowYear
   );
-  const upcoming = rows.filter((r) => r.dueDate >= todayIso);
+  const upcoming = rows.filter(
+    (r) =>
+      r.status === "pending" &&
+      r.dueDate >= todayIso &&
+      !(r.dueMonth === nowMonth && r.dueYear === nowYear)
+  );
+  // ملاحظة: rejected/opposition/account_closed بتاريخ مستحق مستقبلي لا
+  // تظهر عمليًا (فشل الاقتطاع يلي الاستحقاق) — إن ظهرت فالقسط متأخر
+  // منطقيًا ولن يُحتسب في أي بطاقة، وهو حال حدّي مقبول.
 
   const buckets = [
     { bucket: "1-30" as const, min: 1, max: 30 },
@@ -313,6 +346,7 @@ export async function getOutstandingReport(session: Session) {
 // زبائن تكرر لديهم rejected / opposition / account_closed خلال آخر N أشهر.
 // المطابقة من installments مباشرةً عبر snapshots (customerNameSnapshot /
 // customerCcpSnapshot) — بلا JOIN تقيل، وزبون محذوف يبقى ظاهرًا في التقرير.
+// الأقساط المحذوفة (deletedAt) مستبعدة — اتساقًا مع بقية التقارير.
 // الترتيب حسب إجمالي مبالغ المشاكل تنازليًا.
 
 const riskCustomersSchema = z.object({
@@ -347,7 +381,8 @@ export async function getRiskCustomers(
           "opposition",
           "account_closed",
         ]),
-        gte(installments.dueDate, cutoff)
+        gte(installments.dueDate, cutoff),
+        isNull(installments.deletedAt) // القسط المحذوف ليس مشكلة قائمة
       )
     )
     .all();
