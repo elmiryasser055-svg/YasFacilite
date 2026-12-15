@@ -251,9 +251,24 @@ export interface GetMonthlyDebitsInput {
   month: number; // 1-12
   year: number;
   categoryId?: number; // فلتر الفئة — اختياري؛ بدون الفلتر = كل الفئات
-  page?: number;
   status?: InstallmentStatus,
+  // بحث نصي اختياري بالاسم أو حساب CCP — يُطبّق فوق كل الفلاتر،
+  // والإحصائيات المُعادة محسوبة بعد تطبيقه فتبقى متسقة مع القائمة
+  search?: string;
+  page?: number;
   pageSize?: number;
+}
+// إحصائيات شاشة الاقتطاعات — تُحسب server-side فوق كل الصفوف المطابقة
+// للفلاتر (وليس صفحة عرض الـ 50 فقط)، فتعرض البطاقات أرقام الشهر الحقيقية
+export interface DebitsStats {
+  total: number;
+  totalAmount: number;
+  pending: number;
+  deducted: number;
+  rejected: number;
+  opposition: number;
+  accountClosed: number;
+  manualPaid: number;
 }
 export interface ExportBalayageInput {
   month: number;
@@ -853,7 +868,12 @@ export interface IpcContract {
     input: GetMonthlyDebitsInput;
     // serviceVersion — علامة إصدار خدمة الاقتطاع الخلفية؛ الواجهة تحذر
     // إن غابت أو اختلفت (نسخة debits.service.ts قديمة).
-    output: Paginated<Installment> & { serviceVersion?: string };
+    // stats — إحصائيات كل الأقساط المطابقة (server-side)؛ الواجهة تستعملها
+    // للبطاقات وتعود للحساب المحلي من صفحة العرض إن غابت (باك-إند قديم).
+    output: Paginated<Installment> & {
+      serviceVersion?: string;
+      stats?: DebitsStats;
+    };
   };
   "debits:exportBalayage": {
     input: ExportBalayageInput;
