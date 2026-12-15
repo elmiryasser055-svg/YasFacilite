@@ -57,6 +57,8 @@ const ALLOWED_CHANNELS: string[] = [
   "reports:getOutstanding",
   "reports:getReceivablesByCustomer",
   "reports:getRiskCustomers",
+  // reports — الزبائن المتوقفون عن الدفع (عقودهم / دفعاتهم / متبقيهم)
+  "reports:getDelinquentCustomers",
   // reports — الأكثر مبيعًا / الزبائن الأكثر شراءً (تبويب الأرباح)
   "reports:getTopProducts",
   "reports:getTopCustomers",
