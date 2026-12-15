@@ -22,6 +22,11 @@ export const getMonthlyDebitsSchema = z.object({
       "manual_paid",
     ])
     .optional(),
+  // بحث نصي اختياري بالاسم أو حساب CCP — يُطبَّق على snapshots القسط
+  // (customerNameSnapshot / customerCcpSnapshot) فوق كل الفلاتر الأخرى.
+  // نص فارغ أو مسافات فقط = بلا بحث (القائمة كاملة). الإحصائيات المُعادة
+  // (stats) محسوبة بعد تطبيق البحث أيضًا فتبقى البطاقات متسقة مع القائمة.
+  search: z.string().trim().max(120).optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(200).default(50),
 });
