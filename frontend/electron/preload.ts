@@ -52,8 +52,9 @@ const ALLOWED_CHANNELS: string[] = [
   "reports:getMonthlySummary",
   "reports:getYearTrend",
   // reports — مجموعة التحصيل والمتأخرات
-  "reports:getCollectionStats",
-  "reports:getCollectionTrend",
+  // (getCollectionStats / getCollectionTrend حُذفتا: قناتان ميتتان لم
+  // تستدعِهما الواجهة يومًا ووظيفتهما مكررة مع getMonthlySummary /
+  // getYearTrend — انظر تنظيف collection.service.ts)
   "reports:getOutstanding",
   "reports:getReceivablesByCustomer",
   "reports:getRiskCustomers",

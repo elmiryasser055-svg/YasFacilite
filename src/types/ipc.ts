@@ -74,8 +74,9 @@ export const IPC_CHANNELS = {
   REPORTS_GET_MONTHLY_SUMMARY: "reports:getMonthlySummary",
   REPORTS_GET_YEAR_TREND: "reports:getYearTrend",
   // reports — التحصيل والمتأخرات
-  REPORTS_GET_COLLECTION_STATS: "reports:getCollectionStats",
-  REPORTS_GET_COLLECTION_TREND: "reports:getCollectionTrend",
+  // (REPORTS_GET_COLLECTION_STATS / REPORTS_GET_COLLECTION_TREND حُذفتا:
+  //  قناتان ميتتان لم تستدعِهما الواجهة يومًا ووظيفتهما مكررة مع
+  //  getMonthlySummary / getYearTrend — انظر تنظيف collection.service.ts)
   REPORTS_GET_OUTSTANDING: "reports:getOutstanding",
   REPORTS_GET_RECEIVABLES_BY_CUSTOMER: "reports:getReceivablesByCustomer",
   REPORTS_GET_RISK_CUSTOMERS: "reports:getRiskCustomers",
@@ -211,7 +212,7 @@ export interface SearchProductsInput {
 export interface CreateContractItemInput {
   customerId: number;
   productId: number;
-  // فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه وصل الاستقطاع.
+  // فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه وصل الاستقطاع.
   // null أو حذفها = بند على حساب المحل (السلوك القديم).
   categoryId?: number | null;
   sellingPrice: number;
@@ -308,13 +309,13 @@ export interface OpenRetourFileResult {
 }
 
 // --- sync ---
-// المزامنة عبر ملف (المرحلة 1): لقطة كاملة لجداول الأعمال تُصدَّر إلى
+// المزامنة عبر ملف (المرحلة 1): لقطة كاملة لجداول الأعمال تُصدّر إلى
 // ملف ‎.yasx (JSON مغلّف: gzip + تشفير AES-256-GCM اختياري)، تُنقل
 // يدويًا (USB / WhatsApp / بريد) ثم تُفحص وتُدمج في الجهاز الآخر.
 // الأنواع هنا تطابق backend/modules/sync/sync.schema.ts و sync.service.ts.
 
 // sync:exportFile — كلمة مرور اختيارية لحماية الملف (يُنصح بها —
-// الملف يحمل حسابات CCP للزبائن). غائب/فارغ = ملف غير مشفَّر.
+// الملف يحمل حسابات CCP للزبائن). غائب/فارغ = ملف غير مشفّر.
 export interface SyncExportInput {
   password?: string;
 }
@@ -349,15 +350,7 @@ export interface YearTrendInput {
   year: number;
 }
 // --- reports: التحصيل والمتأخرات ---
-export interface CollectionStatsInput {
-  month: number;
-  year: number;
-  jourPrel?: 10 | 30; // بدون الفلتر = الفئتان معًا
-}
-export interface CollectionTrendInput {
-  year: number;
-  jourPrel?: 10 | 30;
-}
+// (CollectionStatsInput / CollectionTrendInput حُذفتا مع قناتيهما الميتتين)
 export interface OutstandingInput {
   asOf?: string; // ISO yyyy-mm-dd — الافتراضي: اليوم
 }
@@ -593,56 +586,22 @@ export interface YearTrend {
 }
 
 // ============================================================
-// reports — التحصيل والمتأخرات (قنوات اختيارية إضافية)
-// المحصّل فعليًا = deducted + manual_paid
-// المتأخرات = محجوبة (rejected/opposition/account_closed منتهية)
-//           + فائتة (pending تجاوز استحقاقها دون معالجة)
+// reports — المتأخرات (يخدم OutstandingSection)
+// تعريف «المتأخر» موحّد مع «المتأخرات حسب الزبون» و«المتوقفون عن
+// الدفع»: كل قسط غير محصّل (pending / rejected / opposition /
+// account_closed) فات استحقاقه — بلا محذوف ولا split.
+// البطاقات الثلاث متفريقلة (كل قسط في بطاقة واحدة فقط):
+//   overdue     = غير محصّل فات استحقاقه (الحالات الأربع)
+//   dueThisMonth = معلّق لم يحن اقتطاعه بعد وسيُقتطع في بقية الشهر
+//   upcoming    = معلّق استحقاقه في الأشهر اللاحقة
+//   aging       = توزيع المتأخر حسب الأقدمية
 // ============================================================
-export interface CollectionStats {
-  totalDue: number;        // المطلوب نظريًا (كل الحالات عدا split)
-  collectedAmount: number; // المحصّل فعليًا
-  collectionRate: number;  // 0-100
-  counts: {
-    deducted: number;
-    rejected: number;
-    opposition: number;
-    accountClosed: number;
-    manualPaid: number;
-    pending: number;
-  };
-  amounts: {
-    rejected: number;
-    opposition: number;
-    accountClosed: number;
-    pending: number;
-    manualPaid: number;
-  };
-}
-
-export interface CollectionTrendPoint {
-  month: number; // 1-12
-  due: number;       // المستحق (يشمل الأقساط المخططة لشهور لم تحن)
-  collected: number; // المحصّل
-  blocked: number;   // المحجوب (rejected + opposition + account_closed)
-}
-export interface CollectionTrend {
-  points: CollectionTrendPoint[]; // 12 نقطة دائمًا، الشهر الفارغ = 0
-  totalDue: number;
-  totalCollected: number;
-}
-
 export type AgingBucketKey = "1-30" | "31-60" | "61-90" | "90+";
 export interface AgingBucket {
   bucket: AgingBucketKey;
   count: number;
   amount: number;
 }
-
-// المتأخرات — يخدم OutstandingSection:
-// overdue     = متأخر (محجوب + فائت تجاوز استحقاقه)
-// dueThisMonth = مستحق هذا الشهر (لم يُحتسم بعد)
-// upcoming    = قادم لم يحن استحقاقه بعد
-// aging       = توزيع المتأخر حسب الأقدمية
 export interface OutstandingReport {
   overdueAmount: number;
   overdueCount: number;
@@ -842,7 +801,7 @@ export interface SyncInspectResult {
 export interface SyncImportSummary {
   totalRows: number;
   inserted: Record<string, number>; // جديد لكل جدول
-  updated: Record<string, number>;  // محدَّث لكل جدول
+  updated: Record<string, number>;  // محدَّث لكل جدول
   skippedOlder: number;             // الوارد أقدم من المحلي — تجاهل
   skippedSelf: number;              // صفوف صدى من هذا الجهاز نفسه
   keptLocalStatus: number;          // حماية حالة القسط المحسوم
@@ -955,14 +914,8 @@ export interface IpcContract {
     output: MonthlySummary;
   };
   "reports:getYearTrend": { input: YearTrendInput; output: YearTrend };
-  "reports:getCollectionStats": {
-    input: CollectionStatsInput;
-    output: CollectionStats;
-  };
-  "reports:getCollectionTrend": {
-    input: CollectionTrendInput;
-    output: CollectionTrend;
-  };
+  // (reports:getCollectionStats / reports:getCollectionTrend حُذفتا مع
+  //  قناتيهما الميتتين — انظر تنظيف collection.service.ts)
   "reports:getOutstanding": { input: OutstandingInput; output: OutstandingReport };
   "reports:getReceivablesByCustomer": {
     input: ReceivablesByCustomerInput;
