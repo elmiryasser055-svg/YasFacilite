@@ -74,7 +74,7 @@ export const IPC_CHANNELS = {
   REPORTS_GET_MONTHLY_SUMMARY: "reports:getMonthlySummary",
   REPORTS_GET_YEAR_TREND: "reports:getYearTrend",
   // reports — التحصيل والمتأخرات
-  // (REPORTS_GET_COLLECTION_STATS / REPORTS_GET_COLLECTION_TREND حُذفتا:
+  // (REPORTS_GET_COLLECTION_STATS / REPORTS_GET_COLLECTION_TREND حذفتا:
   //  قناتان ميتتان لم تستدعِهما الواجهة يومًا ووظيفتهما مكررة مع
   //  getMonthlySummary / getYearTrend — انظر تنظيف collection.service.ts)
   REPORTS_GET_OUTSTANDING: "reports:getOutstanding",
@@ -212,7 +212,7 @@ export interface SearchProductsInput {
 export interface CreateContractItemInput {
   customerId: number;
   productId: number;
-  // فئة الاقتطاع — تحدد حساب CCP المُوجّله إليه وصل الاستقطاع.
+  // فئة الاقتطاع — تحدد حساب CCP الموجه إليه وصل الاستقطاع.
   // null أو حذفها = بند على حساب المحل (السلوك القديم).
   categoryId?: number | null;
   sellingPrice: number;
@@ -309,13 +309,13 @@ export interface OpenRetourFileResult {
 }
 
 // --- sync ---
-// المزامنة عبر ملف (المرحلة 1): لقطة كاملة لجداول الأعمال تت\u064fصد\u064e\u0651ر إلى
+// المزامنة عبر ملف (المرحلة 1): لقطة كاملة لجداول الأعمال تصدر إلى
 // ملف ‎.yasx (JSON مغلّف: gzip + تشفير AES-256-GCM اختياري)، تُنقل
 // يدويًا (USB / WhatsApp / بريد) ثم تُفحص وتُدمج في الجهاز الآخر.
 // الأنواع هنا تطابق backend/modules/sync/sync.schema.ts و sync.service.ts.
 
 // sync:exportFile — كلمة مرور اختيارية لحماية الملف (يُنصح بها —
-// الملف يحمل حسابات CCP للزبائن). غائب/فارغ = ملف غير شف\u064e\u0651ر.
+// الملف يحمل حسابات CCP للزبائن). غائب/فارغ = ملف غير مشفر.
 export interface SyncExportInput {
   password?: string;
 }
@@ -801,7 +801,7 @@ export interface SyncInspectResult {
 export interface SyncImportSummary {
   totalRows: number;
   inserted: Record<string, number>; // جديد لكل جدول
-  updated: Record<string, number>;  // محد\u064e\u0651ث لكل جدول
+  updated: Record<string, number>;  // محدث لكل جدول
   skippedOlder: number;             // الوارد أقدم من المحلي — تجاهل
   skippedSelf: number;              // صفوف صدى من هذا الجهاز نفسه
   keptLocalStatus: number;          // حماية حالة القسط المحسوم
