@@ -15,6 +15,8 @@ import {
   ChevronDown,
   Scissors,
   Undo2,
+  Search,
+  X,
 } from "lucide-react";
 
 import { PageHeader } from "../components/layout/PageHeader";
@@ -23,6 +25,7 @@ import { categoryCcpLabel } from "../components/contracts/CategorySelect";
 import { RetourSummaryModal } from "../components/debits/RetourSummaryModal";
 import {
   Button,
+  Input,
   Label,
   Select,
   DataTable,
@@ -38,6 +41,7 @@ import {
   useIpcMutation,
   invalidateIpcQueryPrefix,
   useCan,
+  useDebounce,
 } from "../hooks";
 import { formatDzd, formatDate } from "../lib/format";
 import type {
@@ -85,8 +89,8 @@ const STATUS_FILTER_BUTTONS: ReadonlyArray<{
 
 // علامة الإصدار المتوقعة من debits.service.ts — إن غابت أو اختلفت القيمة
 // المعادة في نتيجة getMonthly فالنسخة المشغّلة قديمة ولا تدعم فلتر
-// الحالة/الفئة، ويظهر تحذير أصفر على الشاشة تلقائيًا.
-const EXPECTED_SERVICE_VERSION = "v3-status-filter";
+// الحالة/الفئة ولا البحث ولا الإحصائيات الكاملة، ويظهر تحذير أصفر على الشاشة تلقائيًا.
+const EXPECTED_SERVICE_VERSION = "v4-search-stats";
 
 // ============================================================
 // Page — DebitsPage
@@ -112,15 +116,20 @@ export function DebitsPage() {
   const [categoryFilter, setCategoryFilter] = useState<number>(0);
   // فلتر حالة الاقتطاع — "all" = كل الحالات
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  // بحث بالاسم أو حساب CCP — نص الإدخال الفوري + نسخة مؤجلة (300ms)
+  // حتى لا يُرسل طلب IPC عند كل ضغطة مفتاح
+  const [searchInput, setSearchInput] = useState<string>("");
+  const { debounced: debouncedSearch } = useDebounce(searchInput.trim(), 300);
   const [page, setPage] = useState(1);
 
   // إعادة الترقيم عند تغيير الفلترة
   useEffect(() => {
     setPage(1);
-  }, [month, year, categoryFilter, statusFilter]);
+  }, [month, year, categoryFilter, statusFilter, debouncedSearch]);
 
-  // مفتاح الكاش يتضمن كل الفلترة
-  const cacheKey = `debits:getMonthly:${year}:${month}:${categoryFilter}:${statusFilter}:${page}`;
+  // مفتاح الكاش يتضمن كل الفلترة + البحث المؤجل
+  const searchParam = debouncedSearch || undefined;
+  const cacheKey = `debits:getMonthly:${year}:${month}:${categoryFilter}:${statusFilter}:${searchParam ?? ""}:${page}`;
 
   const { data, isLoading, isFetching, error, refetch } = useIpcQuery(
     "debits:getMonthly",
@@ -130,6 +139,8 @@ export function DebitsPage() {
       categoryId: categoryFilter > 0 ? categoryFilter : undefined,
       // فلتر الحالة — يُرسل فقط عند اختيار حالة بعينها
       status: statusFilter === "all" ? undefined : statusFilter,
+      // البحث — يُرسل فقط عند وجود نص فعلي
+      search: searchParam,
       page,
       pageSize: PAGE_SIZE,
     },
@@ -150,11 +161,12 @@ export function DebitsPage() {
         year,
         categoryId: categoryFilter > 0 ? categoryFilter : undefined,
         status: statusFilter === "all" ? undefined : statusFilter,
+        search: searchParam,
         page,
         pageSize: PAGE_SIZE,
       })
     );
-  }, [month, year, categoryFilter, statusFilter, page]);
+  }, [month, year, categoryFilter, statusFilter, searchParam, page]);
 
   // شبكة أمان: عند تفعيل فلتر الحالة نصفي الصفوف على الواجهة أيضًا.
   // إذا كان الباك-إند يفلتر فعلًا → لا أثر (كل الصفوف مطابقة)؛ وإن كان
@@ -196,8 +208,13 @@ export function DebitsPage() {
     [categories]
   );
 
-  // إحصائيات محسوبة client-side من items الحالية
-  const stats = useMemo(() => computeStats(items), [items]);
+  // إحصائيات البطاقات — من الباك-إند (stats تُحسب فوق كل الأقساط المطابقة
+  // للفلاتر والبحث وليس صفحة الـ 50 المعروضة فقط). إن غابت (باك-إند قديم)
+  // نعود مؤقتًا للحساب المحلي من صفحة العرض بأرقام جزئية.
+  const stats = useMemo(() => {
+    if (data?.stats) return data.stats;
+    return computeStats(items);
+  }, [data, items]);
 
   // اسم الفئة المفلترة (للوصف العلوي) — من قاعدة البيانات
   const filteredCategoryName =
@@ -385,17 +402,19 @@ export function DebitsPage() {
 
       {/* تحذير تلقائي — نسخة خدمة الاقتطاع في الباك-إند قديمة: إن غابت علامة
           الإصدار من نتيجة getMonthly أو اختلفت فالملفات الخلفية لم تُنسخ/لم
-          يُعَد تشغيل التطبيق، والفلترة بالحالة والفئة وتوجيه CompteB لن تعمل */}
+          يُعَد تشغيل التطبيق، والفلترة بالحالة والفئة والبحث والإحصائيات
+          الكاملة وتوجيه CompteB لن تعمل */}
       {backendStale && (
         <div className="rounded-lg border border-[var(--color-warning-600)] bg-[var(--color-warning-100)] p-3 text-sm text-[var(--text-primary)]">
           <span className="font-semibold">
             ⚠️ نسخة الباك-إند المشغّلة ({serviceVersion ?? "غير معروفة"}) لا تدعم
-            فلتر الحالة.
+            البحث ولا الإحصائيات الكاملة.
           </span>{" "}
           استبدل الملفين{" "}
           <code className="font-mono">debits.service.ts</code> و{" "}
-          <code className="font-mono">debits.schema.ts</code> بالنسخة v3 المرسلة
-          ثم أعد تشغيل التطبيق بالكامل — كود main لا يُحمّل ساخنًا.
+          <code className="font-mono">debits.schema.ts</code> بالنسخة v4 المرسلة
+          ثم أعد تشغيل التطبيق بالكامل — كود main لا يُحمّل ساخنًا. حتى ذلك
+          تُعرض الإحصائيات من صفحة العرض الحالية (50 صفًا) بأرقام جزئية.
         </div>
       )}
 
@@ -414,7 +433,7 @@ export function DebitsPage() {
         </div>
       )} */}
 
-      {/* شريط فلترة الشهر/السنة/الفئة — الفئات من قاعدة البيانات */}
+      {/* شريط فلترة الشهر/السنة/الفئة + البحث بالاسم أو CCP — الفئات من قاعدة البيانات */}
       <Card>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -444,6 +463,36 @@ export function DebitsPage() {
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(Number(e.target.value))}
               />
+            </div>
+          </div>
+
+          {/* بحث بالاسم أو حساب CCP — يعمل فوق كل الفلاتر (الشهر/السنة/الفئة/الحالة)
+              ويؤثر أيضًا على البطاقات الإحصائية والترقيم. 300ms debounce —
+              لا طلب IPC عند كل ضغطة مفتاح */}
+          <div>
+            <Label htmlFor="debits-search">{t("debits.search")}</Label>
+            <div className="relative w-full">
+              <span className="pointer-events-none absolute inset-y-0 inline-start-0 flex items-center ps-3 text-[var(--text-muted)]">
+                <Search className="h-4 w-4" />
+              </span>
+              <Input
+                id="debits-search"
+                type="text"
+                className="ps-10 pe-10"
+                placeholder={t("debits.searchPlaceholder")}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput("")}
+                  className="absolute inset-y-0 inline-end-0 flex items-center pe-3 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  aria-label={t("common.cancel")}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </div>
           </div>
 
