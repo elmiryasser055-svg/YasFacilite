@@ -1,31 +1,39 @@
 // frontend/src/pages/ContractsPage.tsx
-// YasFacilite — صفحة العقود (F3).
-// تدفّق: اختيار زبون → عرض عقوده → عرض بنود عقد → إضافة بند (مع معاينة الأقساط) → حذف بند.
+// YasFacilite — صفحة العقود (F3) — هيكل جديد لتجربة استخدام أفضل.
+//
+// تدفّق الصفحة:
+//   اختيار زبون → بطاقة الزبون → شريط عقوده (Pills) → ملخص العقد المختار
+//   → بنود العقد كبطاقات قابلة للطي، ودفعات (أقساط) كل بند تظهر تحته مباشرة.
+//
+// لماذا هذا الهيكل؟ (تجربة مستخدم أفضل)
+//   - كان العرض سابقًا: قائمة عقود جانبية + جدول بنود + جدول دفعات أسفل الصفحة،
+//     فكان يجب التمرير والمطابقة الذهنية بين مراجع البنود ودفعاتها.
+//   - الآن: الدفعات تجتمع تحت بندِها مباشرة مع شريط تحصيل لكل بند،
+//     والملخص المالي للعقد (الإجمالي/المقتطع/المعلّق) أعلى الصفحة في لمحة واحدة.
 //
 // ملاحظة معمارية: لا يوجد "إنشاء عقد" مستقل في الـ backend.
 // العقد الأب يُنشأ ضمنيًا عند إضافة أول بند لزبون في سنة معيّنة.
 // الوحدة التي يتعامل معها المستخدم هي البند (ContractItem).
 //
-// نافذة إنشاء البند أصبحت مكوّنًا مشتركًا:
+// نافذة إنشاء البند مكوّن مشترك:
 //   components/contracts/CreateContractItemModal.tsx
 // (تُستعمل أيضًا في صفحة الزبائن بعد تسجيل زبون جديد — تدفق: زبون → عقد → طباعة).
 //
 // فئات الاقتطاع تُسجل من المستخدم (التسجيل الأولي أو الإعدادات) وتُجلب
-// من قاعدة البيانات — عمود "الفئة" في جدول البنود يعرض فئة كل بند
-// (اسم + حساب CCP) بجلبه من categories:list.
+// من قاعدة البيانات — كل بند يعرض فئته (اسم + حساب CCP) بجلبه من categories:list.
 //
 // قنوات IPC:
-//   - customers:search        → اختيار الزبون
-//   - contracts:getByCustomer  → عقود زبون (مُجمّعة حسب السنة)
+//   - customers:search            → اختيار الزبون
+//   - contracts:getByCustomer     → عقود زبون (شريط العقود)
 //   - contractItems:getByContract → بنود عقد
-//   - contracts:getInstallments → دفعات العقد (الأقساط) عند تحديد عقد
-//   - contracts:createItem     → إضافة بند (عبر المكوّن المشترك)
-//   - contractItems:delete     → حذف بند مع أقساطه
-//   - categories:list          → فئات الاقتطاع (عرض فئة كل بند + حسابها)
+//   - contracts:getInstallments   → دفعات العقد (الأقساط) — تُجمَّع حسب البند
+//   - contracts:createItem        → إضافة بند (عبر المكوّن المشترك)
+//   - contractItems:delete        → حذف بند مع أقساطه
+//   - categories:list             → فئات الاقتطاع (عرض فئة كل بند + حسابها)
 //
 // الصلاحيات: contracts.create / contracts.delete (الرؤية لكل الأدوار)
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-hot-toast";
 import {
@@ -37,8 +45,8 @@ import {
   ArrowLeft,
   User,
   Package,
-  Receipt,
-  ChevronLeft,
+  ChevronDown,
+  Phone,
 } from "lucide-react";
 
 import { PageHeader } from "../components/layout/PageHeader";
@@ -50,7 +58,6 @@ import {
   ConfirmDialog,
   Badge,
   Card,
-  CardHeader,
   CardContent,
   EmptyState,
   type Column,
@@ -128,7 +135,7 @@ export function ContractsPage() {
   }
 
   // ============================================================
-  // الطبقة 2 + 3: عقود الزبون المختار + بنود العقد النشط
+  // الطبقة 2 + 3: مساحة عمل عقود الزبون المختار
   // ============================================================
   return (
     <div className="space-y-5">
@@ -161,38 +168,14 @@ export function ContractsPage() {
         }
       />
 
-      {/* بطاقة معلومات الزبون */}
-      <Card>
-        <CardContent>
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-100)] text-[var(--color-primary-700)]">
-              <User className="h-6 w-6" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-lg font-semibold text-[var(--text-primary)]">
-                {selectedCustomer.firstName} {selectedCustomer.lastName}
-              </p>
-              <p className="font-mono text-sm text-[var(--text-muted)]">
-                {t("customers.ccp")}: {selectedCustomer.ccp} / {selectedCustomer.ccpKey}
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Master-Detail: عقود الزبون + بنود العقد المختار */}
-      <ContractsMasterDetail
+      {/* مساحة عمل الزبون: بطاقة + شريط عقود + ملخص + بنود بدفعاتها */}
+      <CustomerContractsWorkspace
         customer={selectedCustomer}
         selectedContract={selectedContract}
         onSelectContract={setSelectedContract}
         canDelete={canDelete}
         onDeleteItem={setDeleteTarget}
       />
-
-      {/* دفعات العقد المختار — كل أقساط بنوده مع حالتها */}
-      {selectedContract && (
-        <ContractInstallments contract={selectedContract} />
-      )}
 
       {/* نافذة إضافة بند — المكوّن المشترك */}
       {showCreateModal && (
@@ -368,9 +351,12 @@ function CustomerPicker({
 }
 
 // ============================================================
-// الطبقة 2 + 3: قائمة العقود (يسار) + بنود العقد المختار (يمين)
+// الطبقة 2 + 3: مساحة عمل عقود الزبون المختار
 // ============================================================
-function ContractsMasterDetail({
+// الهيكل الجديد بعد تحديد زبون:
+//   بطاقة الزبون → شريط العقود (Pills) → ملخص العقد المختار
+//   → بنود العقد مع دفعاتها تحت كل بند مباشرة.
+function CustomerContractsWorkspace({
   customer,
   selectedContract,
   onSelectContract,
@@ -389,7 +375,6 @@ function ContractsMasterDetail({
   const {
     data: contracts,
     isLoading: contractsLoading,
-    refetch: refetchContracts,
   } = useIpcQuery(
     "contracts:getByCustomer",
     { customerId: customer.id },
@@ -411,122 +396,23 @@ function ContractsMasterDetail({
     }
   );
 
-  // عند تحميل العقود، اختر الأول تلقائيًا إن لم يوجد اختيار
-  useEffect(() => {
-    if (contracts && contracts.length > 0 && !selectedContract) {
-      onSelectContract(contracts[0]);
+  // جلب دفعات (أقساط) العقد المختار — كل أقساط بنوده
+  const {
+    data: installments,
+    isLoading: installmentsLoading,
+    error: installmentsError,
+  } = useIpcQuery(
+    "contracts:getInstallments",
+    { id: selectedContract?.id ?? 0 },
+    {
+      cacheKey: selectedContract
+        ? `contracts:getInstallments:${selectedContract.id}`
+        : "contracts:getInstallments:none",
+      enabled: !!selectedContract,
     }
-  }, [contracts, selectedContract, onSelectContract]);
-
-  return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      {/* العمود الأيسر: قائمة العقود */}
-      <div className="lg:col-span-1">
-        <Card className="!p-0">
-          <CardHeader
-            title={t("contracts.title")}
-            description={`${contracts?.length ?? 0} ${t("common.total")}`}
-            className="px-4 pt-4"
-          />
-          <div className="max-h-[500px] overflow-y-auto p-2">
-            {contractsLoading ? (
-              <div className="space-y-2 p-2">
-                {[1, 2, 3].map((i) => (
-                  <div
-                    key={i}
-                    className="h-16 animate-pulse-soft rounded-xl bg-[var(--bg-hover)]"
-                  />
-                ))}
-              </div>
-            ) : !contracts || contracts.length === 0 ? (
-              <EmptyState
-                title={t("contracts.noContracts")}
-                icon={<FileText className="h-8 w-8" />}
-              />
-            ) : (
-              <div className="space-y-1.5">
-                {contracts.map((c) => {
-                  const isActive = selectedContract?.id === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => onSelectContract(c)}
-                      className={
-                        "flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-start transition-all " +
-                        (isActive
-                          ? "border-[var(--color-primary-500)] bg-[var(--color-primary-100)]"
-                          : "border-transparent hover:bg-[var(--bg-hover)]")
-                      }
-                    >
-                      <div className="min-w-0">
-                        <p className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-                          {c.year}
-                        </p>
-                        <p className="text-xs text-[var(--text-muted)]">
-                          {t("contracts.suffix")}: {String(c.sequence).padStart(4, "0")}
-                        </p>
-                      </div>
-                      <ContractStatusBadge status={c.status} />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </Card>
-      </div>
-
-      {/* العمود الأيمن: بنود العقد المختار */}
-      <div className="lg:col-span-2">
-        {!selectedContract ? (
-          <Card>
-            <CardContent>
-              <EmptyState
-                title={t("contracts.noContracts")}
-                description={t("contracts.customer")}
-                icon={<ChevronLeft className="h-8 w-8 rotate-180" />}
-              />
-            </CardContent>
-          </Card>
-        ) : (
-          <ContractItemsTable
-            contract={selectedContract}
-            items={items ?? []}
-            isLoading={itemsLoading}
-            canDelete={canDelete}
-            onDeleteItem={onDeleteItem}
-            onRefresh={refetchContracts}
-          />
-        )}
-      </div>
-    </div>
   );
-}
 
-// ============================================================
-// جدول بنود العقد
-// ============================================================
-function ContractItemsTable({
-  contract,
-  items,
-  isLoading,
-  canDelete,
-  onDeleteItem,
-  onRefresh,
-}: {
-  contract: Contract;
-  items: ContractItem[];
-  isLoading: boolean;
-  canDelete: boolean;
-  onDeleteItem: (item: ContractItem) => void;
-  onRefresh: () => void;
-}) {
-  const { t } = useTranslation();
-
-  // فئات الاقتطاع — تُجلب من قاعدة البيانات (سجّلها المستخدم في
-  // التسجيل الأولي أو الإعدادات). عمود "الفئة" يعرض فئة كل بند
-  // (اسم + حساب CCP الموجَّه إليه وصل DEMANDE DE PRELEVEMENT).
+  // فئات الاقتطاع — لعرض فئة كل بند ووجهة استقطاعه.
   // كل الفئات (حتى الموقوفة) لأن بنودًا قديمة قد ترتبط بفئة موقوفة.
   const { data: categoriesData } = useIpcQuery(
     "categories:list",
@@ -535,159 +421,218 @@ function ContractItemsTable({
   );
   const categories = (categoriesData ?? []) as CategoryResult[];
 
-  const columns: Column<ContractItem>[] = [
-    {
-      key: "reference",
-      header: t("contracts.reference"),
-      sortValue: (i) => i.reference,
-      render: (i) => (
-        <div className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-          {i.reference}
-        </div>
-      ),
-    },
-    {
-      key: "product",
-      header: t("contracts.product"),
-      sortValue: (i) => i.productNameSnapshot,
-      render: (i) => (
-        <div className="flex items-center gap-2">
-          <Package className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-          <span className="truncate text-sm text-[var(--text-primary)]">
-            {i.productNameSnapshot}
-          </span>
-        </div>
-      ),
-    },
-    {
-      key: "sellingPrice",
-      header: t("contracts.sellingPrice"),
-      sortValue: (i) => i.sellingPrice,
-      align: "end",
-      render: (i) => (
-        <span className="font-semibold text-[var(--text-primary)]">
-          {formatDzd(i.sellingPrice)}
-        </span>
-      ),
-    },
-    {
-      key: "amount",
-      header: t("contracts.amount"),
-      sortValue: (i) => i.amount,
-      align: "end",
-      render: (i) => (
-        <span className="text-sm text-[var(--text-secondary)]">
-          {formatDzd(i.amount)} × {i.nbrEcheance}
-        </span>
-      ),
-    },
-    {
-      key: "category",
-      header: t("contracts.category"),
-      sortValue: (i) =>
-        categories.find((c) => c.id === i.categoryId)?.name ?? "",
-      render: (i) => {
-        const cat = categories.find((c) => c.id === i.categoryId);
-        return cat ? (
-          <div className="min-w-0 text-sm">
-            <p className="truncate font-medium text-[var(--text-primary)]">
-              {cat.name}
-            </p>
-            <p className="font-mono text-xs text-[var(--text-muted)]" dir="ltr">
-              CCP {cat.ccpKey ? `${cat.ccpAccount} / ${cat.ccpKey}` : cat.ccpAccount}
-            </p>
-          </div>
-        ) : (
-          <span className="text-xs text-[var(--text-muted)]">
-            {t("contracts.categoryNone")}
-          </span>
-        );
-      },
-    },
-    {
-      key: "ddfin",
-      header: t("contracts.ddebut") + " → " + t("contracts.dfin"),
-      render: (i) => (
-        <div className="text-xs text-[var(--text-muted)]">
-          <div>{formatDate(i.ddebut)}</div>
-          <div className="font-mono">{i.dfin}</div>
-        </div>
-      ),
-    },
-    {
-      key: "status",
-      header: t("contracts.status"),
-      sortValue: (i) => i.status,
-      render: (i) => <ContractStatusBadge status={i.status} />,
-    },
-  ];
+  // عند تحميل العقود، اختر الأول تلقائيًا إن لم يوجد اختيار
+  useEffect(() => {
+    if (contracts && contracts.length > 0 && !selectedContract) {
+      onSelectContract(contracts[0]);
+    }
+  }, [contracts, selectedContract, onSelectContract]);
+
+  const contractList = contracts ?? [];
+
+  // لا عقود لهذا الزبون — حالة فارغة واضحة
+  if (!contractsLoading && contractList.length === 0) {
+    return (
+      <EmptyState
+        title={t("contracts.noContracts")}
+        description={t("contracts.customer")}
+        icon={<FileText className="h-8 w-8" />}
+      />
+    );
+  }
 
   return (
-    <DataTable<ContractItem>
-      columns={columns}
-      rows={items}
-      rowKey={(i) => i.id}
-      isLoading={isLoading}
-      loadingRows={4}
-      emptyTitle={t("contracts.noContracts")}
-      emptyIcon={<FileText className="h-8 w-8" />}
-      toolbar={
-        <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
-          <Receipt className="h-4 w-4" />
-          <span className="font-mono">{contract.year}</span>
-          <span>·</span>
-          <span>
-            {items.length} {t("contracts.items")}
-          </span>
-        </div>
-      }
-      rowActions={
-        canDelete
-          ? (item) => (
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                onClick={() => onDeleteItem(item)}
-              >
-                {t("common.delete")}
-              </Button>
-            )
-          : undefined
-      }
-    />
+    <div className="space-y-5">
+      {/* بطاقة معلومات الزبون */}
+      <CustomerBanner
+        customer={customer}
+        contractsCount={contractList.length}
+        isLoading={contractsLoading}
+      />
+
+      {/* شريط اختيار العقد */}
+      <ContractSelector
+        contracts={contractList}
+        selected={selectedContract}
+        onSelect={onSelectContract}
+        isLoading={contractsLoading}
+      />
+
+      {/* ملخص العقد المختار + بنوده مع دفعاته */}
+      {selectedContract && (
+        <>
+          <ContractSummary
+            items={items ?? []}
+            installments={installments ?? []}
+            isLoading={itemsLoading || installmentsLoading}
+          />
+
+          {/* خطأ جلب الدفعات — كما في الهيكل السابق */}
+          {installmentsError && (
+            <p className="text-sm text-[var(--color-danger-600)]">
+              {ipcErrorMessage(installmentsError, t)}
+            </p>
+          )}
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                {t("contracts.items")}
+              </h3>
+              {!itemsLoading && (
+                <span className="text-xs text-[var(--text-muted)]">
+                  {(items ?? []).length} {t("contracts.itemsShort")}
+                </span>
+              )}
+            </div>
+            <ContractItemsWithPayments
+              contract={selectedContract}
+              items={items ?? []}
+              installments={installments ?? []}
+              categories={categories}
+              isLoading={itemsLoading}
+              paymentsLoading={installmentsLoading}
+              canDelete={canDelete}
+              onDeleteItem={onDeleteItem}
+            />
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
 // ============================================================
-// دفعات العقد (الأقساط) — تظهر عند تحديد زبون ثم عقد
+// بطاقة الزبون — الاسم + CCP + الهاتف + عدد العقود
 // ============================================================
-// كل أقساط بنود العقد المختار بجلبها من contracts:getInstallments:
-//   - الأصل المقسّم (status="split") مستبعد server-side — أجزاؤه
-//     تظهر مكانها بمراجع FP...-N وشارة «جزء i من N».
-//   - الملخص: عدد الأقساط + الإجمالي + المقتطع (deducted + manual_paid)
-//     + المعلّق — نفس حسابات تقارير التحصيل.
-//   - ربط القسط ببند عقده عبر المرجع: أجزاء التقسيم تحمل مرجع الأصل
-//     مضافًا إليه "-N" لذا نُقارن بالجزء قبل الشرطة.
-function ContractInstallments({ contract }: { contract: Contract }) {
+function CustomerBanner({
+  customer,
+  contractsCount,
+  isLoading,
+}: {
+  customer: Customer;
+  contractsCount: number;
+  isLoading: boolean;
+}) {
   const { t } = useTranslation();
 
-  // دفعات (أقساط) العقد
-  const {
-    data: installments,
-    isLoading,
-    error,
-  } = useIpcQuery(
-    "contracts:getInstallments",
-    { id: contract.id },
-    { cacheKey: `contracts:getInstallments:${contract.id}` }
+  return (
+    <Card>
+      <CardContent>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-100)] text-[var(--color-primary-700)]">
+            <User className="h-6 w-6" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-lg font-semibold text-[var(--text-primary)]">
+              {customer.firstName} {customer.lastName}
+            </p>
+            <p className="font-mono text-sm text-[var(--text-muted)]">
+              {t("customers.ccp")}: {customer.ccp} / {customer.ccpKey}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {customer.phone && (
+              <span
+                className="flex items-center gap-1.5 rounded-full bg-[var(--bg-hover)] px-3 py-1.5 text-sm text-[var(--text-secondary)]"
+                dir="ltr"
+              >
+                <Phone className="h-3.5 w-3.5" />
+                {customer.phone}
+              </span>
+            )}
+            {!isLoading && contractsCount > 0 && (
+              <span className="flex items-center gap-1.5 rounded-full bg-[var(--color-primary-100)] px-3 py-1.5 text-sm font-medium text-[var(--color-primary-700)]">
+                <FileText className="h-3.5 w-3.5" />
+                {t("contracts.countLabel", { count: contractsCount })}
+              </span>
+            )}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   );
+}
 
-  const list = installments ?? [];
+// ============================================================
+// شريط اختيار العقد — Pills أفقية بدل العمود الجانبي
+// ============================================================
+// كل حبّة: سنة العقد + اللاحقة (#NNNN) + شارة الحالة.
+// الاختيار التلقائي لأول عقد يتم في CustomerContractsWorkspace.
+function ContractSelector({
+  contracts,
+  selected,
+  onSelect,
+  isLoading,
+}: {
+  contracts: Contract[];
+  selected: Contract | null;
+  onSelect: (c: Contract | null) => void;
+  isLoading: boolean;
+}) {
+  if (isLoading) {
+    return (
+      <div className="flex flex-wrap gap-2">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-10 w-36 animate-pulse-soft rounded-full bg-[var(--bg-hover)]"
+          />
+        ))}
+      </div>
+    );
+  }
 
-  // ملخص الدفعات — المحصّل = deducted + manual_paid (نفس تقارير التحصيل)
-  const totals = { count: list.length, total: 0, collected: 0, pending: 0 };
-  for (const inst of list) {
+  if (contracts.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {contracts.map((c) => {
+        const isActive = selected?.id === c.id;
+        return (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => onSelect(c)}
+            className={
+              "flex items-center gap-2.5 rounded-full border px-4 py-2 transition-all " +
+              (isActive
+                ? "border-[var(--color-primary-500)] bg-[var(--color-primary-100)]"
+                : "border-[var(--glass-border)] bg-[var(--bg-card)] hover:bg-[var(--bg-hover)]")
+            }
+          >
+            <span className="font-mono text-sm font-bold text-[var(--text-primary)]">
+              {c.year}
+            </span>
+            <span className="font-mono text-xs text-[var(--text-muted)]">
+              #{String(c.sequence).padStart(4, "0")}
+            </span>
+            <ContractStatusBadge status={c.status} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ============================================================
+// ملخص العقد المختار — أرقام مالية + شريط نسبة التحصيل
+// ============================================================
+// الملخص: عدد البنود + إجمالي الأقساط + المقتطع (deducted + manual_paid)
+// + المعلّق (pending) — نفس حسابات تقارير التحصيل — ونسبة التحصيل كشريط تقدم.
+function ContractSummary({
+  items,
+  installments,
+  isLoading,
+}: {
+  items: ContractItem[];
+  installments: Installment[];
+  isLoading: boolean;
+}) {
+  const { t } = useTranslation();
+
+  const totals = { items: items.length, total: 0, collected: 0, pending: 0 };
+  for (const inst of installments) {
     totals.total += inst.amount;
     if (inst.status === "deducted" || inst.status === "manual_paid") {
       totals.collected += inst.amount;
@@ -695,138 +640,409 @@ function ContractInstallments({ contract }: { contract: Contract }) {
       totals.pending += inst.amount;
     }
   }
+  const pct =
+    totals.total > 0 ? Math.round((totals.collected / totals.total) * 100) : 0;
 
-  // بنود العقد — لعرض اسم الجهاز تحت مرجع كل قسط
-  const { data: items } = useIpcQuery(
-    "contractItems:getByContract",
-    { id: contract.id },
-    { cacheKey: `contractItems:getByContract:${contract.id}` }
-  );
-  const itemsByReference = new Map<string, ContractItem>(
-    (items ?? []).map((i) => [i.reference, i] as const)
-  );
-
-  const columns: Column<Installment>[] = [
+  const blocks: {
+    label: string;
+    value: string;
+    valueClass: string;
+    dotClass?: string;
+  }[] = [
     {
-      key: "item",
-      header: t("contracts.reference"),
-      sortValue: (i) => i.reference,
-      render: (i) => {
-        const item = itemsByReference.get(i.reference.split("-")[0]);
-        return (
-          <div className="min-w-0">
-            <p
-              className="truncate font-mono text-sm font-semibold text-[var(--text-primary)]"
-              dir="ltr"
-            >
-              {i.reference}
-            </p>
-            {item && (
-              <p className="truncate text-xs text-[var(--text-muted)]">
-                {item.productNameSnapshot}
-              </p>
-            )}
-          </div>
-        );
-      },
+      label: t("contracts.itemsShort"),
+      value: String(totals.items),
+      valueClass: "text-[var(--text-primary)]",
     },
     {
-      key: "sortOrder",
-      header: t("contracts.installmentNo"),
-      sortValue: (i) => i.sortOrder,
-      render: (i) => (
-        <div className="text-sm text-[var(--text-primary)]">
-          <span className="font-semibold">{i.sortOrder}</span>
-          {i.splitIndex != null && i.splitTotal != null && (
-            <span className="ms-1.5 text-xs text-[var(--text-muted)]">
-              ({t("debits.partOf", { index: i.splitIndex, total: i.splitTotal })})
-            </span>
-          )}
-        </div>
-      ),
+      label: t("contracts.totalAll"),
+      value: formatDzdInt(totals.total),
+      valueClass: "text-[var(--text-primary)]",
     },
     {
-      key: "amount",
-      header: t("contracts.amount"),
-      sortValue: (i) => i.amount,
-      align: "end",
-      render: (i) => (
-        <span className="font-semibold text-[var(--text-primary)]">
-          {formatDzd(i.amount)}
-        </span>
-      ),
+      label: t("debits.status.deducted"),
+      value: formatDzdInt(totals.collected),
+      valueClass: "text-[var(--color-success-600)]",
+      dotClass: "bg-[var(--color-success-500)]",
     },
     {
-      key: "dueDate",
-      header: t("contracts.dueDate"),
-      sortValue: (i) => i.dueDate,
-      render: (i) => (
-        <span className="font-mono text-sm text-[var(--text-secondary)]">
-          {formatDate(i.dueDate)}
-        </span>
-      ),
-    },
-    {
-      key: "status",
-      header: t("contracts.status"),
-      sortValue: (i) => i.status,
-      render: (i) => <InstallmentStatusBadge status={i.status} />,
+      label: t("debits.status.pending"),
+      value: formatDzdInt(totals.pending),
+      valueClass: "text-[var(--color-warning-600)]",
+      dotClass: "bg-[var(--color-warning-600)]",
     },
   ];
 
   return (
-    <Card className="!p-0">
-      <CardHeader
-        title={t("contracts.installmentsTitle")}
-        description={t("contracts.installmentsDesc")}
-        className="px-4 pt-4"
-      />
-      <CardContent className="!pt-0">
-        <DataTable<Installment>
-          columns={columns}
-          rows={list}
-          rowKey={(i) => i.id}
-          isLoading={isLoading}
-          loadingRows={4}
-          emptyTitle={t("contracts.noInstallments")}
-          emptyIcon={<Receipt className="h-8 w-8" />}
-          toolbar={
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--text-muted)]">
-              <span className="flex items-center gap-1.5">
-                <Receipt className="h-4 w-4" />
-                <span className="font-semibold text-[var(--text-primary)]">
-                  {totals.count}
-                </span>
-                <span>{t("contracts.installment")}</span>
-              </span>
-              <span>
-                {t("contracts.totalAll")}:{" "}
-                <span className="font-semibold text-[var(--text-primary)]">
-                  {formatDzdInt(totals.total)}
-                </span>
-              </span>
-              <span>
-                {t("debits.status.deducted")}:{" "}
-                <span className="font-semibold text-[var(--color-success-600)]">
-                  {formatDzdInt(totals.collected)}
-                </span>
-              </span>
-              <span>
-                {t("debits.status.pending")}:{" "}
-                <span className="font-semibold text-[var(--color-warning-600)]">
-                  {formatDzdInt(totals.pending)}
-                </span>
-              </span>
+    <Card>
+      <CardContent className="space-y-4">
+        {isLoading ? (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-12 animate-pulse-soft rounded-xl bg-[var(--bg-hover)]"
+              />
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              {blocks.map((b) => (
+                <div key={b.label} className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                    {b.dotClass && (
+                      <span className={"h-2 w-2 rounded-full " + b.dotClass} />
+                    )}
+                    {b.label}
+                  </p>
+                  <p className={"mt-1 truncate text-xl font-bold " + b.valueClass}>
+                    {b.value}
+                  </p>
+                </div>
+              ))}
             </div>
-          }
-        />
-        {error && (
-          <p className="mt-2 text-sm text-[var(--color-danger-600)]">
-            {ipcErrorMessage(error, t)}
-          </p>
+
+            {/* شريط نسبة التحصيل */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-xs text-[var(--text-muted)]">
+                <span>{t("contracts.collectionProgress")}</span>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {pct}%
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                <div
+                  className="h-full rounded-full bg-[var(--color-success-500)] transition-all duration-500"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          </>
         )}
       </CardContent>
     </Card>
+  );
+}
+
+// ============================================================
+// بنود العقد مع دفعاتها — بطاقات قابلة للطي
+// ============================================================
+// كل بند = بطاقة: المرجع + الجهاز + الخطة + الحالة، وتحت سطحها:
+//   - الفئة ووجهة الاستقطاع وسعر البيع
+//   - شريط تحصيل البند (المقتطع / الإجمالي)
+//   - أقساط البند مرتبة (رقم، استحقاق، مبلغ، حالة، شارة «جزء i من N»)
+// الدفعات تُجمَّع حسب البند عبر المرجع: أجزاء التقسيم تحمل مرجع الأصل
+// مضافًا إليه "-N" لذا نُقارن بالجزء قبل الشرطة.
+function ContractItemsWithPayments({
+  contract,
+  items,
+  installments,
+  categories,
+  isLoading,
+  paymentsLoading,
+  canDelete,
+  onDeleteItem,
+}: {
+  contract: Contract;
+  items: ContractItem[];
+  installments: Installment[];
+  categories: CategoryResult[];
+  isLoading: boolean;
+  paymentsLoading: boolean;
+  canDelete: boolean;
+  onDeleteItem: (item: ContractItem) => void;
+}) {
+  const { t } = useTranslation();
+
+  // حالة الطي — البنود مفتوحة افتراضيًا (الدفعات هي جوهر الصفحة)
+  const [collapsedIds, setCollapsedIds] = useState<Set<number>>(new Set());
+
+  // عند تغيير العقد المختار أعد فتح كل البنود
+  useEffect(() => {
+    setCollapsedIds(new Set());
+  }, [contract.id]);
+
+  const toggleItem = (id: number) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  // تجميع أقساط العقد حسب بندِها + ترتيبها داخل البند
+  const installmentsByItem = useMemo(() => {
+    const map = new Map<string, Installment[]>();
+    for (const inst of installments) {
+      const key = inst.reference.split("-")[0];
+      const arr = map.get(key);
+      if (arr) arr.push(inst);
+      else map.set(key, [inst]);
+    }
+    for (const arr of map.values()) {
+      arr.sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder ||
+          (a.splitIndex ?? 0) - (b.splitIndex ?? 0) ||
+          a.id - b.id
+      );
+    }
+    return map;
+  }, [installments]);
+
+  if (isLoading) {
+    return (
+      <div className="space-y-3">
+        {[1, 2].map((i) => (
+          <div
+            key={i}
+            className="h-24 animate-pulse-soft rounded-2xl bg-[var(--bg-hover)]"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        title={t("contracts.noItems")}
+        icon={<Package className="h-8 w-8" />}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {items.map((item) => (
+        <ItemWithPaymentsCard
+          key={item.id}
+          item={item}
+          installments={installmentsByItem.get(item.reference) ?? []}
+          categories={categories}
+          collapsed={collapsedIds.has(item.id)}
+          onToggle={() => toggleItem(item.id)}
+          paymentsLoading={paymentsLoading}
+          canDelete={canDelete}
+          onDelete={() => onDeleteItem(item)}
+        />
+      ))}
+    </div>
+  );
+}
+
+// ============================================================
+// بطاقة بند مع دفعاته
+// ============================================================
+function ItemWithPaymentsCard({
+  item,
+  installments,
+  categories,
+  collapsed,
+  onToggle,
+  paymentsLoading,
+  canDelete,
+  onDelete,
+}: {
+  item: ContractItem;
+  installments: Installment[];
+  categories: CategoryResult[];
+  collapsed: boolean;
+  onToggle: () => void;
+  paymentsLoading: boolean;
+  canDelete: boolean;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation();
+
+  const cat = categories.find((c) => c.id === item.categoryId);
+
+  // تقدم تحصيل البند — المحصّل = deducted + manual_paid (نفس حسابات الملخص)
+  const total = installments.reduce((s, i) => s + i.amount, 0);
+  const collected = installments.reduce(
+    (s, i) =>
+      s + (i.status === "deducted" || i.status === "manual_paid" ? i.amount : 0),
+    0
+  );
+  const pct = total > 0 ? Math.round((collected / total) * 100) : 0;
+
+  return (
+    <Card className="!p-0 overflow-hidden">
+      {/* رأس البند — مرجع + جهاز + الخطة + حالة (+ حذف) */}
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-3 text-start"
+          aria-expanded={!collapsed}
+        >
+          <ChevronDown
+            className={
+              "h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform " +
+              (collapsed ? "-rotate-90" : "")
+            }
+          />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span
+                className="font-mono text-sm font-bold text-[var(--text-primary)]"
+                dir="ltr"
+              >
+                {item.reference}
+              </span>
+              <span className="truncate text-sm text-[var(--text-secondary)]">
+                {item.productNameSnapshot}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              {formatDzd(item.amount)} × {item.nbrEcheance}
+              {" · "}
+              {formatDate(item.ddebut)}
+              {" → "}
+              <span className="font-mono" dir="ltr">
+                {item.dfin}
+              </span>
+            </p>
+          </div>
+        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <ContractStatusBadge status={item.status} />
+          {canDelete && (
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+              onClick={onDelete}
+            >
+              {t("common.delete")}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* تفاصيل البند + دفعاته */}
+      {!collapsed && (
+        <CardContent className="space-y-4 !pt-0">
+          {/* الجهاز + سعر البيع + الفئة ووجهة الاستقطاع */}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 rounded-xl bg-[var(--bg-hover)] px-3.5 py-2.5 text-sm">
+            <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+              <Package className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+              {item.productNameSnapshot}
+            </span>
+            <span className="text-[var(--text-secondary)]">
+              {t("contracts.sellingPrice")}:{" "}
+              <span className="font-semibold text-[var(--text-primary)]">
+                {formatDzd(item.sellingPrice)}
+              </span>
+            </span>
+            {cat ? (
+              <span className="min-w-0 text-[var(--text-secondary)]">
+                {t("contracts.category")}:{" "}
+                <span className="font-medium text-[var(--text-primary)]">
+                  {cat.name}
+                </span>
+                <span
+                  className="ms-2 font-mono text-xs text-[var(--text-muted)]"
+                  dir="ltr"
+                >
+                  CCP{" "}
+                  {cat.ccpKey ? `${cat.ccpAccount} / ${cat.ccpKey}` : cat.ccpAccount}
+                </span>
+              </span>
+            ) : (
+              <span className="text-xs text-[var(--text-muted)]">
+                {t("contracts.categoryNone")}
+              </span>
+            )}
+          </div>
+
+          {/* شريط تحصيل البند */}
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
+              <span>{t("contracts.collectionProgress")}</span>
+              <span>
+                <span className="font-semibold text-[var(--color-success-600)]">
+                  {formatDzdInt(collected)}
+                </span>
+                {" / "}
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {formatDzdInt(total)}
+                </span>
+                <span className="ms-1.5 font-semibold text-[var(--text-primary)]">
+                  {pct}%
+                </span>
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+              <div
+                className="h-full rounded-full bg-[var(--color-success-500)] transition-all duration-500"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+
+          {/* أقساط البند */}
+          <div>
+            <p className="mb-1.5 text-xs font-semibold text-[var(--text-muted)]">
+              {t("contracts.itemInstallments")} ({installments.length})
+            </p>
+            {paymentsLoading ? (
+              <div className="space-y-1.5">
+                {[1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className="h-8 animate-pulse-soft rounded-lg bg-[var(--bg-hover)]"
+                  />
+                ))}
+              </div>
+            ) : installments.length === 0 ? (
+              <p className="rounded-lg bg-[var(--bg-hover)] px-3 py-2 text-xs text-[var(--text-muted)]">
+                {t("contracts.noInstallments")}
+              </p>
+            ) : (
+              <div>
+                {installments.map((inst) => (
+                  <InstallmentRow key={inst.id} inst={inst} />
+                ))}
+              </div>
+            )}
+          </div>
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
+// ============================================================
+// صف قسط واحد داخل بطاقة البند
+// ============================================================
+function InstallmentRow({ inst }: { inst: Installment }) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-[var(--bg-hover)] py-2 text-sm first:border-t-0">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--color-primary-100)] font-mono text-xs font-bold text-[var(--color-primary-700)]">
+          {inst.sortOrder}
+        </span>
+        <span className="font-mono text-xs text-[var(--text-muted)]">
+          {formatDate(inst.dueDate)}
+        </span>
+        {inst.splitIndex != null && inst.splitTotal != null && (
+          <span className="text-xs text-[var(--text-muted)]">
+            ({t("debits.partOf", { index: inst.splitIndex, total: inst.splitTotal })})
+          </span>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-2.5">
+        <span className="font-semibold text-[var(--text-primary)]">
+          {formatDzd(inst.amount)}
+        </span>
+        <InstallmentStatusBadge status={inst.status} />
+      </div>
+    </div>
   );
 }
 
