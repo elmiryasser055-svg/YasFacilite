@@ -530,6 +530,325 @@ export async function getTopCustomers(
 }
 
 // ============================================================
+// getDelinquentCustomers — الزبائن المتوقفون عن الدفع
+// ============================================================
+// تعريف «المتوقف عن الدفع»: زبون لديه أقساط فات استحقاقها ولم تُحصّل
+// بعد (pending / rejected / opposition / account_closed) — أي أن التحصيل
+// توقف فعليًا عند تاريخ الاستحقاق.
+// لكل زبون يُجمَّع فوق كل أقساطه غير المحصّلة:
+//   - المتأخر (overdue): الفائت غير المحصّل — سبب إدراجه في القائمة
+//   - المتبقي (remaining): كل غير المحصّل على عقوده (متأخر + قادم لم يُقتطع)
+//   - الدفعات (paid): ما حُصّل منه فعليًا (deducted + manual_paid) على عقوده كلها
+//   - العقود: مراجع العقود التي تحمل المتبقي (FP + YY + NNNN)
+// البحث والفلترة على مستوى الزبون:
+//   - search: فلسفة بحث الزبائن نفسها — كلمات متعددة AND بينها، وداخل
+//     الكلمة تطابق الاسم (lower) OR حساب CCP (مع اقتطاع الأصفار البادئة
+//     من الكلمة الرقمية فتطابق 584 و0005848194 معًا)
+//   - severity: يجب أن يملك الزبون قسطًا متأخرًا بهذه الحالة
+//   - months: يجب أن يملك قسطًا متأخرًا ضمن آخر N أشهر (0 = كل الفترات)
+// الإجماليات (totals) تُحسب فوق كل الزبائن المطابقين — لا صفحة العرض فقط.
+
+const delinquentCustomersSchema = z.object({
+  search: z.string().trim().max(120).optional(),
+  severity: z
+    .enum(["all", "missed", "rejected", "opposition", "account_closed"])
+    .default("all"),
+  months: z.number().int().min(0).max(24).default(0), // 0 = كل الفترات
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(1).max(100).default(20),
+});
+
+// الحالات غير المحصّلة التي تدخل في تعريف «المتوقف» والمتبقي.
+// split مستبعدة دائمًا (أصل القسط المقسّم لا يُحسب مرتين — أجزاؤها تحمل
+// حالتها بنفسها).
+const DELINQUENT_UNPAID_STATUSES: Array<
+  "pending" | "rejected" | "opposition" | "account_closed"
+> = ["pending", "rejected", "opposition", "account_closed"];
+
+// مرجع العقد من (سنة، تسلسل) — بلا لاحقة البند: FP + YY + NNNN
+// نفس صيغة contracts.service.ts عند توليد مراجع البنود.
+function contractRef(year: number, sequence: number): string {
+  return `FP${String(year).slice(-2)}${String(sequence).padStart(4, "0")}`;
+}
+
+// بحث بالاسم أو CCP على مستوى الزبون — منطق مطابق لـ buildSearchCondition
+// في debits.service.ts لكنه هنا في JS لأن التجميع يجري في الذاكرة.
+function customerMatchesSearch(
+  name: string,
+  ccp: string,
+  rawSearch: string | undefined
+): boolean {
+  const normalized = (rawSearch ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  if (!normalized) return true;
+  const nameL = name.toLowerCase();
+  return normalized.split(" ").every((token) => {
+    const t = token.toLowerCase();
+    // للأرقام نقتطع الأصفار البادئة قبل المطابقة (نفس سلوك بحث الاقتطاعات)
+    const ccpToken = /^\d+$/.test(token) ? token.replace(/^0+/, "") || "0" : t;
+    return nameL.includes(t) || ccp.includes(ccpToken);
+  });
+}
+
+export async function getDelinquentCustomers(
+  input: {
+    search?: string;
+    severity: "all" | "missed" | "rejected" | "opposition" | "account_closed";
+    months: number;
+    page: number;
+    pageSize: number;
+  },
+  session: Session
+) {
+  const db = getDb();
+  const todayIso = toIso(new Date());
+  const cutoffIso =
+    input.months > 0 ? toIso(subMonths(new Date(), input.months)) : null;
+
+  // 1) كل الأقساط غير المحصّلة للمحل — سطر واحد لكل قسط. بلا فلترة
+  //    بالتاريخ هنا: التصنيف (متأخر/قادم) وفلترة الفترة تُطبَّق في JS
+  //    فوق نفس الجلب الواحد.
+  const unpaidRows = db
+    .select({
+      customerId: installments.customerId,
+      name: installments.customerNameSnapshot,
+      ccp: installments.customerCcpSnapshot,
+      ccpKey: installments.customerCcpKeySnapshot,
+      status: installments.status,
+      amount: installments.amount,
+      dueDate: installments.dueDate,
+      contractId: installments.contractId,
+    })
+    .from(installments)
+    .where(
+      and(
+        eq(installments.storeId, session.storeId),
+        isNull(installments.deletedAt),
+        ne(installments.status, "split"),
+        inArray(installments.status, DELINQUENT_UNPAID_STATUSES)
+      )
+    )
+    .all();
+
+  interface DelinquentAgg {
+    customerId: number;
+    name: string;
+    ccp: string;
+    ccpKey: string;
+    unpaidOverdueCount: number;
+    unpaidOverdueAmount: number;
+    missedCount: number;
+    rejectedCount: number;
+    oppositionCount: number;
+    accountClosedCount: number;
+    remainingCount: number;
+    remainingAmount: number;
+    oldestOverdueDueDate: string | null;
+    lastDueDate: string | null;
+    hasOverdueInPeriod: boolean;
+    contractIds: Set<number>;
+  }
+
+  const grouped = new Map<number, DelinquentAgg>();
+  for (const r of unpaidRows) {
+    let g = grouped.get(r.customerId);
+    if (!g) {
+      g = {
+        customerId: r.customerId,
+        name: r.name,
+        ccp: r.ccp,
+        ccpKey: r.ccpKey,
+        unpaidOverdueCount: 0,
+        unpaidOverdueAmount: 0,
+        missedCount: 0,
+        rejectedCount: 0,
+        oppositionCount: 0,
+        accountClosedCount: 0,
+        remainingCount: 0,
+        remainingAmount: 0,
+        oldestOverdueDueDate: null,
+        lastDueDate: null,
+        hasOverdueInPeriod: false,
+        contractIds: new Set<number>(),
+      };
+      grouped.set(r.customerId, g);
+    }
+
+    const overdue = r.dueDate < todayIso;
+    if (overdue) {
+      g.unpaidOverdueCount++;
+      g.unpaidOverdueAmount += r.amount;
+      if (r.status === "pending") g.missedCount++;
+      else if (r.status === "rejected") g.rejectedCount++;
+      else if (r.status === "opposition") g.oppositionCount++;
+      else if (r.status === "account_closed") g.accountClosedCount++;
+      if (!g.oldestOverdueDueDate || r.dueDate < g.oldestOverdueDueDate) {
+        g.oldestOverdueDueDate = r.dueDate;
+      }
+      // فلترة الفترة: وجود قسط متأخر ضمن آخر N أشهر
+      if (!cutoffIso || r.dueDate >= cutoffIso) {
+        g.hasOverdueInPeriod = true;
+      }
+    }
+
+    // المتبقي الكلي: كل غير المحصّل (متأخر + قادم لم يُقتطع بعد)
+    g.remainingCount++;
+    g.remainingAmount += r.amount;
+    if (!g.lastDueDate || r.dueDate > g.lastDueDate) g.lastDueDate = r.dueDate;
+    g.contractIds.add(r.contractId);
+  }
+
+  // 2) الفلترة على مستوى الزبون — التضمين يتطلب قسطًا متأخرًا (ضمن
+  //    الفترة إن حُدِّدت) ثم الحالة ثم البحث.
+  let customers = Array.from(grouped.values()).filter((c) => c.hasOverdueInPeriod);
+  if (input.severity !== "all") {
+    const field: Record<
+      "missed" | "rejected" | "opposition" | "account_closed",
+      "missedCount" | "rejectedCount" | "oppositionCount" | "accountClosedCount"
+    > = {
+      missed: "missedCount",
+      rejected: "rejectedCount",
+      opposition: "oppositionCount",
+      account_closed: "accountClosedCount",
+    };
+    const key = field[input.severity];
+    customers = customers.filter((c) => c[key] > 0);
+  }
+  if (input.search) {
+    customers = customers.filter((c) =>
+      customerMatchesSearch(c.name, c.ccp, input.search)
+    );
+  }
+
+  // الأكثر دينًا أولًا (المتبقي الكلي)
+  customers.sort((a, b) => b.remainingAmount - a.remainingAmount);
+
+  // 3) الدفعات المحصّلة (deducted + manual_paid) لكل زبائن القائمة —
+  //    استعلام واحد يخدم صفحات العرض والإجماليات معًا.
+  const ids = customers.map((c) => c.customerId);
+  const paidRows =
+    ids.length > 0
+      ? db
+          .select({
+            customerId: installments.customerId,
+            cnt: count(),
+            amt: sql<number>`COALESCE(SUM(${installments.amount}), 0)`.mapWith(
+              Number
+            ),
+          })
+          .from(installments)
+          .where(
+            and(
+              eq(installments.storeId, session.storeId),
+              isNull(installments.deletedAt),
+              // نفس COLLECTED_STATUSES أعلاه — كتابة مباشرة لتوافق أنواع
+              // inArray مع عمود الحالة (نمط باقي الاستدعاءات في هذا الملف)
+              inArray(installments.status, ["deducted", "manual_paid"]),
+              inArray(installments.customerId, ids)
+            )
+          )
+          .groupBy(installments.customerId)
+          .all()
+      : [];
+  const paidByCustomer = new Map(
+    paidRows.map((p) => [p.customerId, { cnt: p.cnt, amt: p.amt ?? 0 }])
+  );
+
+  const totals = {
+    customers: customers.length,
+    remainingAmount: customers.reduce((s, c) => s + c.remainingAmount, 0),
+    overdueAmount: customers.reduce((s, c) => s + c.unpaidOverdueAmount, 0),
+    overdueCount: customers.reduce((s, c) => s + c.unpaidOverdueCount, 0),
+    paidAmount: customers.reduce(
+      (s, c) => s + (paidByCustomer.get(c.customerId)?.amt ?? 0),
+      0
+    ),
+    paidCount: customers.reduce(
+      (s, c) => s + (paidByCustomer.get(c.customerId)?.cnt ?? 0),
+      0
+    ),
+  };
+
+  // 4) تقسيم الصفحات في الذاكرة + مراجع عقود صفحة العرض فقط
+  const total = customers.length;
+  const totalPages = Math.max(1, Math.ceil(total / input.pageSize));
+  const safePage = Math.min(input.page, totalPages);
+  const pageCustomers = customers.slice(
+    (safePage - 1) * input.pageSize,
+    safePage * input.pageSize
+  );
+
+  const contractIds = [
+    ...new Set(pageCustomers.flatMap((c) => [...c.contractIds])),
+  ];
+  const contractRows =
+    contractIds.length > 0
+      ? db
+          .select({
+            id: contracts.id,
+            year: contracts.year,
+            sequence: contracts.sequence,
+          })
+          .from(contracts)
+          .where(
+            and(
+              eq(contracts.storeId, session.storeId),
+              isNull(contracts.deletedAt),
+              inArray(contracts.id, contractIds)
+            )
+          )
+          .all()
+      : [];
+  const refById = new Map(
+    contractRows.map((c) => [c.id, contractRef(c.year, c.sequence)])
+  );
+
+  const items = pageCustomers.map((c) => {
+    const paid = paidByCustomer.get(c.customerId);
+    const contractRefs = [...c.contractIds]
+      .map((id) => refById.get(id))
+      .filter((r): r is string => Boolean(r))
+      .sort();
+    return {
+      customerId: c.customerId,
+      customerName: c.name,
+      ccp: c.ccp,
+      ccpKey: c.ccpKey,
+      contractsCount: contractRefs.length,
+      contractRefs,
+      overdueCount: c.unpaidOverdueCount,
+      overdueAmount: c.unpaidOverdueAmount,
+      missedCount: c.missedCount,
+      rejectedCount: c.rejectedCount,
+      oppositionCount: c.oppositionCount,
+      accountClosedCount: c.accountClosedCount,
+      remainingCount: c.remainingCount,
+      remainingAmount: c.remainingAmount,
+      paidCount: paid?.cnt ?? 0,
+      paidAmount: paid?.amt ?? 0,
+      worstSeverity:
+        c.accountClosedCount > 0
+          ? ("account_closed" as const)
+          : c.oppositionCount > 0
+            ? ("opposition" as const)
+            : c.rejectedCount > 0
+              ? ("rejected" as const)
+              : ("missed" as const),
+      oldestDueDate: c.oldestOverdueDueDate,
+      lastDueDate: c.lastDueDate,
+    };
+  });
+
+  return {
+    items,
+    total,
+    page: safePage,
+    pageSize: input.pageSize,
+    totalPages,
+    totals,
+  };
+}
+
+// ============================================================
 // Controllers — تركيب سلسلة الـ middleware (نفس نمط باقي الموديولات)
 // ============================================================
 
@@ -574,4 +893,12 @@ export const getTopCustomersController = requireAuth(async (input: any, session:
   withValidation(topSchema, (validInput) =>
     getTopCustomers(validInput.year, validInput.limit, session)
   )(input)
+);
+
+// الزبائن المتوقفون عن الدفع — بحث + فلترة بالحالة والفترة، متاح لكل الأدوار
+export const getDelinquentCustomersController = requireAuth(
+  async (input: any, session: any) =>
+    withValidation(delinquentCustomersSchema, (validInput) =>
+      getDelinquentCustomers(validInput, session)
+    )(input)
 );

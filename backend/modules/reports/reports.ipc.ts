@@ -29,6 +29,14 @@ export function registerReportsIpcHandlers() {
     withErrorHandling("reports:getRiskCustomers", service.getRiskCustomersController)(input)
   );
 
+  // الزبائن المتوقفون عن الدفع — بحث بالاسم/CCP + فلترة بالحالة والفترة
+  ipcMain.handle("reports:getDelinquentCustomers", (_e, input) =>
+    withErrorHandling(
+      "reports:getDelinquentCustomers",
+      service.getDelinquentCustomersController
+    )(input)
+  );
+
   // الأجهزة الأكثر مبيعًا — التكلفة تُقصّ في الباكند لمن لا يملك costView
   ipcMain.handle("reports:getTopProducts", (_e, input) =>
     withErrorHandling("reports:getTopProducts", service.getTopProductsController)(input)
