@@ -438,6 +438,36 @@ export const ar = {
     legendDue: "المستحق",
     legendCollected: "المحصّل",
     yearTotals: "إجمالي السنة",
+
+    // الزبائن المتوقفون عن الدفع
+    delinquentTab: "المتوقفون عن الدفع",
+    delinquent: {
+      search: "بحث",
+      searchPlaceholder: "ابحث بالاسم أو حساب CCP...",
+      filterStatus: "الحالة",
+      severityAll: "الكل",
+      period: "الفترة",
+      periodAll: "كل الفترات",
+      customersCard: "زبائن متوقفون عن الدفع",
+      debtCard: "إجمالي الدين المتبقي",
+      overdueCard: "المتأخر فات استحقاقه",
+      paidCard: "الدفعات المحصلة",
+      contracts: "العقود",
+      overdue: "المتأخر",
+      remaining: "المتبقي",
+      paid: "الدفعات",
+      worstStatus: "أسوأ حالة",
+      oldestDue: "أقدم استحقاق",
+      installmentsUnit: "قسط",
+      overdueHint: "منها متأخر",
+      noDelinquent: "لا يوجد زبائن متوقفون عن الدفع",
+      delinquentHint:
+        "زبائن لديهم أقساط فات استحقاقها ولم تُحصّل بعد (معلّقة أو محجوبة: رفض / معارضة / حساب مغلق)",
+    },
+
+    receivables: {
+      page: "الصفحة",
+    },
   },
 
   settings: {
