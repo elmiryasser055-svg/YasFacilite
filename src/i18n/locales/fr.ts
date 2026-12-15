@@ -436,6 +436,36 @@ export const fr = {
     legendDue: "Dû",
     legendCollected: "Encaissé",
     yearTotals: "Total de l'année",
+
+    // Clients en défaut de paiement
+    delinquentTab: "Clients en défaut",
+    delinquent: {
+      search: "Recherche",
+      searchPlaceholder: "Rechercher par nom ou compte CCP...",
+      filterStatus: "Statut",
+      severityAll: "Tous",
+      period: "Période",
+      periodAll: "Toutes les périodes",
+      customersCard: "Clients en défaut de paiement",
+      debtCard: "Dette totale restante",
+      overdueCard: "Retard (échu)",
+      paidCard: "Paiements encaissés",
+      contracts: "Contrats",
+      overdue: "En retard",
+      remaining: "Restant",
+      paid: "Paiements",
+      worstStatus: "Pire statut",
+      oldestDue: "Échéance la plus ancienne",
+      installmentsUnit: "échéance(s)",
+      overdueHint: "dont en retard",
+      noDelinquent: "Aucun client en défaut de paiement",
+      delinquentHint:
+        "Clients ayant des échéances échues non encaissées (en attente ou bloquées : rejet / opposition / compte clôturé)",
+    },
+
+    receivables: {
+      page: "Page",
+    },
   },
 
   settings: {
