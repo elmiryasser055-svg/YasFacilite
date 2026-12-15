@@ -466,6 +466,66 @@ export const fr = {
     receivables: {
       page: "Page",
     },
+
+    // Explications simples sous les valeurs importantes — pour que
+    // l'utilisateur comprenne la signification de chaque chiffre
+    explain: {
+      // Résumé mensuel
+      monthlyTotalDue:
+        "Somme de toutes les échéances du mois choisi, tous statuts confondus : encaissé + en attente + rejeté, etc.",
+      monthlyCollected:
+        "Échéances prélevées avec succès du compte CCP ou payées en espèces durant ce mois",
+      monthlyPending:
+        "Échéances pas encore prélevées : soit le jour de prélèvement n'est pas arrivé, soit un échec antérieur non traité",
+      monthlyRejected:
+        "Échéances rejetées par la poste lors du prélèvement (solde insuffisant ou autre) — à retraiter",
+      monthlyRate:
+        "Encaissé ÷ total dû × 100 — vert à partir de 80 %, orange à partir de 50 %, rouge en dessous",
+      monthlyJourPrel:
+        "J10 et J30 = jour de prélèvement mensuel de chaque catégorie — un taux bas dans une catégorie signale un problème ce jour-là",
+      monthlyStatuses:
+        "Part de chaque statut, en nombre et en montant, dans le total dû du mois",
+      // Tendance annuelle
+      trendTotals:
+        "Totaux de l'année = somme des 12 mois du tableau ; barre pâle = dû, barre verte = encaissé pour chaque mois",
+      // Impayés
+      outstandingOverdue:
+        "Toute échéance non encaissée dont le jour de prélèvement est passé : en attente échue, rejetée, opposition ou compte clôturé — l'argent à relancer",
+      outstandingDueThisMonth:
+        "Échéances en attente dont le prélèvement arrivera avant la fin du mois en cours",
+      outstandingUpcoming:
+        "Échéances en attente qui tombent dans les mois suivants — pas encore dues",
+      outstandingAging:
+        "Répartition des impayés selon le nombre de jours écoulés depuis l'échéance — plus c'est ancien, plus il faut intervenir",
+      receivablesTable:
+        "Pire statut = statut le plus grave parmi les échéances échues du client ; Total = somme de son retard ; Dernier incident = date de la plus vieille échéance non encaissée",
+      // Clients en défaut de paiement
+      delinquentCustomers:
+        "Nombre de clients ayant au moins une échéance échue non encaissée",
+      delinquentDebt:
+        "Tout ce qui reste sur leurs contrats : retard + échéances à venir pas encore prélevées",
+      delinquentOverdue:
+        "Le retard réel : échéances échues non encaissées — raison de la présence du client dans la liste",
+      delinquentPaid:
+        "Ce qui a été réellement encaissé de ces clients (prélèvements réussis + paiements en espèces) sur tous leurs contrats",
+      delinquentTable:
+        "En retard = échu non encaissé (raison de la liste) ; Restant = retard + à venir non prélevé ; Paiements = tout ce qui a été encaissé sur ses contrats ; Échéance la plus ancienne = date de la plus vieille échéance en retard",
+      // Clients à risque
+      riskTable:
+        "Les trois colonnes = nombre de répétitions de chaque incident sur la période ; Total = somme des montants ; Dernier incident = date la plus récente (traitement ou échéance)",
+      // Profits
+      profitRevenue:
+        "Somme des prix de vente des appareils ajoutés aux contrats durant l'année choisie",
+      profitCost:
+        "Somme des prix d'achat de ces appareils — visible uniquement avec la permission de voir le coût",
+      profitProfit: "Revenu moins coût — bénéfice brut des ventes de l'année",
+      profitItems:
+        "Coût et profit visibles avec la permission de voir le coût ; Date = date d'ajout de l'article au contrat",
+      topProducts:
+        "Appareils classés par somme des prix de vente — Nb = unités vendues dans l'année",
+      topCustomers:
+        "Clients classés selon la somme des prix de vente de leurs contrats durant l'année",
+    },
   },
 
   settings: {
@@ -676,7 +736,7 @@ export const fr = {
 
   system: {
     title: "Système",
-    mode: "Mode de fonctionnement",
+    mode: "Mode d'exécution",
     modeStandalone: "Autonome (hors ligne)",
     modeServer: "Serveur",
     modeClient: "Client",
