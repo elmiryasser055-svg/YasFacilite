@@ -9,6 +9,7 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
+  Info,
   Package,
   Percent,
   Receipt,
@@ -232,6 +233,7 @@ function MonthlySummarySection({
               label={t("reports.totalDue")}
               value={formatDzd(summary.totalDue)}
               hint={`${summary.totalCount} ${t("reports.installmentsCount")}`}
+              description={t("reports.explain.monthlyTotalDue")}
               color="primary"
             />
             <SummaryCard
@@ -239,6 +241,7 @@ function MonthlySummarySection({
               label={t("reports.collected")}
               value={formatDzd(summary.collected)}
               hint={`${summary.collectionRate.toFixed(1)}%`}
+              description={t("reports.explain.monthlyCollected")}
               color="success"
             />
             <SummaryCard
@@ -246,6 +249,7 @@ function MonthlySummarySection({
               label={t("reports.status.pending")}
               value={formatDzd(summary.pending)}
               hint={`${summary.pendingCount} ${t("reports.count")}`}
+              description={t("reports.explain.monthlyPending")}
               color="warning"
             />
             <SummaryCard
@@ -253,6 +257,7 @@ function MonthlySummarySection({
               label={t("reports.status.rejected")}
               value={formatDzd(summary.totalRejected)}
               hint={`${summary.rejectedCount} ${t("reports.count")}`}
+              description={t("reports.explain.monthlyRejected")}
               color="danger"
             />
           </div>
@@ -274,7 +279,15 @@ function MonthlySummarySection({
                     </span>
                   </div>
                   <RateBar rate={summary.collectionRate} />
+                  <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                    {t("reports.explain.monthlyRate")}
+                  </p>
 
+                  {summary.jourPrelBreakdown.length > 0 && (
+                    <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                      {t("reports.explain.monthlyJourPrel")}
+                    </p>
+                  )}
                   {summary.jourPrelBreakdown.map((b) => (
                     <div key={b.jourPrel} className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
@@ -308,6 +321,9 @@ function MonthlySummarySection({
                   <Activity className="h-4 w-4" />
                   {t("reports.statusBreakdown")}
                 </div>
+                <p className="mb-3 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  {t("reports.explain.monthlyStatuses")}
+                </p>
                 <StatusBreakdownList
                   statuses={summary.statuses}
                   totalDue={summary.totalDue}
@@ -484,6 +500,7 @@ function YearTrendSection({
               </div>
             }
           />
+          <TableHint text={t("reports.explain.trendTotals")} />
         </>
       )}
     </div>
@@ -518,6 +535,7 @@ function OutstandingSection() {
               label={t("reports.overdue")}
               value={formatDzd(report.overdueAmount)}
               hint={`${report.overdueCount} ${t("reports.count")}`}
+              description={t("reports.explain.outstandingOverdue")}
               color="danger"
             />
             <SummaryCard
@@ -525,6 +543,7 @@ function OutstandingSection() {
               label={t("reports.dueThisMonth")}
               value={formatDzd(report.dueThisMonthAmount)}
               hint={`${report.dueThisMonthCount} ${t("reports.count")}`}
+              description={t("reports.explain.outstandingDueThisMonth")}
               color="warning"
             />
             <SummaryCard
@@ -532,6 +551,7 @@ function OutstandingSection() {
               label={t("reports.upcoming")}
               value={formatDzd(report.upcomingAmount)}
               hint={`${report.upcomingCount} ${t("reports.count")}`}
+              description={t("reports.explain.outstandingUpcoming")}
               color="primary"
             />
           </div>
@@ -551,6 +571,9 @@ function OutstandingSection() {
                     <AlertTriangle className="h-4 w-4" />
                     {t("reports.agingTitle")}
                   </div>
+                  <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                    {t("reports.explain.outstandingAging")}
+                  </p>
                   {report.aging.map((b) => (
                     <div key={b.bucket} className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-sm">
@@ -613,25 +636,8 @@ function ReceivablesByCustomerSection() {
     label: `${i + 1} / ${totalPages}`,
   }));
 
-  // شارة أسوأ حالة — يعاد استخدام تسميات الحالات الموجودة لديك
-  const severityMeta: Record<ReceivableSeverity, { label: string; className: string }> = {
-    account_closed: {
-      label: t("reports.status.account_closed"),
-      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
-    },
-    opposition: {
-      label: t("reports.status.opposition"),
-      className: "text-[var(--color-warning-600)] bg-[var(--color-warning-100)]",
-    },
-    rejected: {
-      label: t("reports.status.rejected"),
-      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
-    },
-    missed: {
-      label: t("reports.status.pending"),
-      className: "text-[var(--color-primary-600)] bg-[var(--color-primary-100)]",
-    },
-  };
+  // شارة أسوأ حالة — دالة موحّدة مع قسم المتوقفين عن الدفع
+  const sevMeta = severityMeta(t);
 
   const columns: Column<CustomerReceivable>[] = [
     {
@@ -663,10 +669,10 @@ function ReceivablesByCustomerSection() {
         <span
           className={
             "rounded-full px-2 py-0.5 text-xs " +
-            severityMeta[c.worstSeverity].className
+            sevMeta[c.worstSeverity].className
           }
         >
-          {severityMeta[c.worstSeverity].label}
+          {sevMeta[c.worstSeverity].label}
         </span>
       ),
     },
@@ -736,6 +742,7 @@ function ReceivablesByCustomerSection() {
           </div>
         }
       />
+      <TableHint text={t("reports.explain.receivablesTable")} />
     </div>
   );
 }
@@ -864,6 +871,7 @@ function RiskCustomersSection() {
           </div>
         }
       />
+      <TableHint text={t("reports.explain.riskTable")} />
     </div>
   );
 }
@@ -921,25 +929,8 @@ function DelinquentCustomersSection() {
     { value: "account_closed", labelKey: "reports.status.account_closed" },
   ];
 
-  // شارة أسوأ حالة — نفس التسميات المستعملة في بقية الأقسام
-  const severityMeta: Record<ReceivableSeverity, { label: string; className: string }> = {
-    account_closed: {
-      label: t("reports.status.account_closed"),
-      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
-    },
-    opposition: {
-      label: t("reports.status.opposition"),
-      className: "text-[var(--color-warning-600)] bg-[var(--color-warning-100)]",
-    },
-    rejected: {
-      label: t("reports.status.rejected"),
-      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
-    },
-    missed: {
-      label: t("reports.status.pending"),
-      className: "text-[var(--color-primary-600)] bg-[var(--color-primary-100)]",
-    },
-  };
+  // شارة أسوأ حالة — دالة موحّدة مع قسم المتأخرات حسب الزبون
+  const sevMeta = severityMeta(t);
 
   const columns: Column<DelinquentCustomer>[] = [
     {
@@ -982,10 +973,10 @@ function DelinquentCustomersSection() {
         <span
           className={
             "rounded-full px-2 py-0.5 text-xs " +
-            severityMeta[c.worstSeverity].className
+            sevMeta[c.worstSeverity].className
           }
         >
-          {severityMeta[c.worstSeverity].label}
+          {sevMeta[c.worstSeverity].label}
         </span>
       ),
     },
@@ -1122,12 +1113,13 @@ function DelinquentCustomersSection() {
 
       {!isLoading && totals && (
         <>
-          {/* بطاقات الإجماليات — فوق كل الزبائن المطابقين لا صفحة العرض */}
+          {/* بطاقات الإجماليات — فوق كل الزبائن المطابقين لا صفحة العرض فقط */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <SummaryCard
               icon={<Users className="h-5 w-5" />}
               label={t("reports.delinquent.customersCard")}
               value={String(totals.customers)}
+              description={t("reports.explain.delinquentCustomers")}
               color="danger"
             />
             <SummaryCard
@@ -1135,6 +1127,7 @@ function DelinquentCustomersSection() {
               label={t("reports.delinquent.debtCard")}
               value={formatDzd(totals.remainingAmount)}
               hint={`${t("reports.delinquent.overdueHint")}: ${formatDzd(totals.overdueAmount)}`}
+              description={t("reports.explain.delinquentDebt")}
               color="warning"
             />
             <SummaryCard
@@ -1142,6 +1135,7 @@ function DelinquentCustomersSection() {
               label={t("reports.delinquent.overdueCard")}
               value={formatDzd(totals.overdueAmount)}
               hint={`${totals.overdueCount} ${t("reports.delinquent.installmentsUnit")}`}
+              description={t("reports.explain.delinquentOverdue")}
               color="danger"
             />
             <SummaryCard
@@ -1149,6 +1143,7 @@ function DelinquentCustomersSection() {
               label={t("reports.delinquent.paidCard")}
               value={formatDzd(totals.paidAmount)}
               hint={`${totals.paidCount} ${t("reports.delinquent.installmentsUnit")}`}
+              description={t("reports.explain.delinquentPaid")}
               color="success"
             />
           </div>
@@ -1186,6 +1181,7 @@ function DelinquentCustomersSection() {
               </div>
             }
           />
+          <TableHint text={t("reports.explain.delinquentTable")} />
         </>
       )}
     </div>
@@ -1237,6 +1233,7 @@ function ProfitReportSection({
             icon={<Wallet className="h-5 w-5" />}
             label={t("reports.totalRevenue")}
             value={formatDzd(report.totalRevenue)}
+            description={t("reports.explain.profitRevenue")}
             color="primary"
           />
           {canCostView && (
@@ -1244,6 +1241,7 @@ function ProfitReportSection({
               icon={<TrendingUp className="h-5 w-5 rotate-180" />}
               label={t("reports.totalCost")}
               value={formatDzd(report.totalCost)}
+              description={t("reports.explain.profitCost")}
               color="warning"
             />
           )}
@@ -1251,6 +1249,7 @@ function ProfitReportSection({
             icon={<TrendingUp className="h-5 w-5" />}
             label={t("reports.totalProfit")}
             value={formatDzd(report.totalProfit)}
+            description={t("reports.explain.profitProfit")}
             color="success"
           />
         </div>
@@ -1352,7 +1351,8 @@ function ProfitItemsTable({
   });
 
   return (
-    <DataTable<ProfitReport["items"][number]>
+    <div className="space-y-2">
+      <DataTable<ProfitReport["items"][number]>
       columns={columns}
       rows={items}
       rowKey={(i) => `${i.productName}-${i.date}`}
@@ -1369,7 +1369,9 @@ function ProfitItemsTable({
           </span>
         </div>
       }
-    />
+      />
+      <TableHint text={t("reports.explain.profitItems")} />
+    </div>
   );
 }
 
@@ -1461,7 +1463,8 @@ function TopProductsCard({ year }: { year: number }) {
   }
 
   return (
-    <DataTable<TopProduct>
+    <div className="space-y-2">
+      <DataTable<TopProduct>
       columns={columns}
       rows={items}
       rowKey={(p) => `${p.rank}-${p.productName}`}
@@ -1476,7 +1479,9 @@ function TopProductsCard({ year }: { year: number }) {
           <span>{t("reports.topProducts")}</span>
         </div>
       }
-    />
+      />
+      <TableHint text={t("reports.explain.topProducts")} />
+    </div>
   );
 }
 
@@ -1543,7 +1548,8 @@ function TopCustomersCard({ year }: { year: number }) {
   ];
 
   return (
-    <DataTable<TopCustomer>
+    <div className="space-y-2">
+      <DataTable<TopCustomer>
       columns={columns}
       rows={items}
       rowKey={(c) => `${c.rank}-${c.customerId}`}
@@ -1558,12 +1564,14 @@ function TopCustomersCard({ year }: { year: number }) {
           <span>{t("reports.topCustomers")}</span>
         </div>
       }
-    />
+      />
+      <TableHint text={t("reports.explain.topCustomers")} />
+    </div>
   );
 }
 
 // ============================================================
-// مكونات مساعدة — Cards / Bars / Legend / Skeleton
+// مكونات مساعدة — Cards / Bars / Legend / Skeleton / Hints
 // ============================================================
 type SummaryColor = "primary" | "success" | "warning" | "danger";
 
@@ -1572,12 +1580,16 @@ function SummaryCard({
   label,
   value,
   hint,
+  description,
   color,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
+  // hint: قيمة ديناميكية إضافية (عدّاد، نسبة...) — سطر واحد مقتطع
   hint?: string;
+  // description: شرح ثابت لمعنى القيمة — يظهر تحت القيمة ليقرأه المستخدم
+  description?: string;
   color: SummaryColor;
 }) {
   const colorClass: Record<SummaryColor, string> = {
@@ -1598,6 +1610,11 @@ function SummaryCard({
             <p className="truncate text-xl font-bold text-[var(--text-primary)]">{value}</p>
             {hint && (
               <p className="truncate text-[11px] text-[var(--text-muted)]">{hint}</p>
+            )}
+            {description && (
+              <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                {description}
+              </p>
             )}
           </div>
         </div>
@@ -1738,6 +1755,16 @@ function ChartLegend({
   );
 }
 
+// شرح مبسط تحت الجداول — يوضّح معنى الأعمدة والقيم المهمة للمستخدم
+function TableHint({ text }: { text: string }) {
+  return (
+    <div className="flex items-start gap-2 rounded-lg bg-[var(--bg-hover)] px-3 py-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>{text}</span>
+    </div>
+  );
+}
+
 // هيكل تحميل موحّد للأقسام
 function SectionSkeleton({ rows }: { rows: number }) {
   return (
@@ -1759,6 +1786,32 @@ function SectionSkeleton({ rows }: { rows: number }) {
 // ============================================================
 // Helpers
 // ============================================================
+
+// ميتاداتا أسوأ حالة — تسمية ولون الشارة (يستعملها "المتأخرات حسب
+// الزبون" و"المتوقفون عن الدفع" — كانت مكررة حرفيًا في القسمين)
+function severityMeta(t: ReturnType<typeof useTranslation>["t"]): Record<
+  ReceivableSeverity,
+  { label: string; className: string }
+> {
+  return {
+    account_closed: {
+      label: t("reports.status.account_closed"),
+      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
+    },
+    opposition: {
+      label: t("reports.status.opposition"),
+      className: "text-[var(--color-warning-600)] bg-[var(--color-warning-100)]",
+    },
+    rejected: {
+      label: t("reports.status.rejected"),
+      className: "text-[var(--color-danger-600)] bg-[var(--color-danger-100)]",
+    },
+    missed: {
+      label: t("reports.status.pending"),
+      className: "text-[var(--color-primary-600)] bg-[var(--color-primary-100)]",
+    },
+  };
+}
 
 // ميتاداتا حالات القسط — أيقونة/تسمية/لون الشريط
 function statusMeta(t: ReturnType<typeof useTranslation>["t"]): Record<
