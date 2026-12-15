@@ -282,6 +282,8 @@ export const fr = {
     month: "Mois",
     year: "Année",
     allCategories: "Toutes les catégories",
+    search: "Recherche",
+    searchPlaceholder: "Rechercher par nom ou compte CCP...",
     staleBackendWarning:
       "La version du service des prélèvements en arrière-plan est ancienne : le filtre par catégorie et la redirection du CompteB vers le compte de la catégorie ne fonctionneront pas. Copiez backend/modules/debits/debits.service.ts et debits.schema.ts puis relancez l'application.",
     split: "Fractionner",
