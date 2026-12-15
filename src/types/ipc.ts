@@ -79,6 +79,8 @@ export const IPC_CHANNELS = {
   REPORTS_GET_OUTSTANDING: "reports:getOutstanding",
   REPORTS_GET_RECEIVABLES_BY_CUSTOMER: "reports:getReceivablesByCustomer",
   REPORTS_GET_RISK_CUSTOMERS: "reports:getRiskCustomers",
+  // reports — الزبائن المتوقفون عن الدفع (عقودهم / دفعاتهم / متبقيهم)
+  REPORTS_GET_DELINQUENT_CUSTOMERS: "reports:getDelinquentCustomers",
   // reports — الأكثر مبيعًا / الزبائن الأكثر شراءً (داخل تبويب الأرباح)
   REPORTS_GET_TOP_PRODUCTS: "reports:getTopProducts",
   REPORTS_GET_TOP_CUSTOMERS: "reports:getTopCustomers",
@@ -365,6 +367,14 @@ export interface ReceivablesByCustomerInput {
 }
 export interface RiskCustomersInput {
   months?: number; // 1-24 — الافتراضي 3
+}
+// --- reports: الزبائن المتوقفون عن الدفع ---
+export interface DelinquentCustomersInput {
+  search?: string; // بالاسم أو CCP — نفس فلسفة بحث الزبائن
+  severity?: "all" | ReceivableSeverity; // الافتراضي all — missed = قسط فائت غير محجوب
+  months?: number; // آخر N أشهر (0 = كل الفترات) — الافتراضي 0
+  page?: number;
+  pageSize?: number;
 }
 // --- reports: الأكثر مبيعًا / الزبائن الأكثر شراءً ---
 export interface TopProductsInput {
@@ -665,6 +675,44 @@ export interface CustomerReceivable {
 }
 
 // ============================================================
+// reports — الزبائن المتوقفون عن الدفع (تبويب خاص)
+// تعريف المتوقف: لديه أقساط فات استحقاقها ولم تُحصّل بعد.
+// overdue   = المتأخر الفائت غير المحصّل (سبب الإدراج في القائمة)
+// remaining = المتبقي الكلي على عقوده (متأخر + أقساط قادمة لم تُقتطع)
+// paid      = الدفعات المحصّلة منه (اقتطاعات ناجحة + دفع يدوي)
+// ============================================================
+export interface DelinquentCustomer {
+  customerId: number;
+  customerName: string;
+  ccp: string;
+  ccpKey: string;
+  contractsCount: number;
+  contractRefs: string[]; // FP + YY + NNNN — عقود تحمل المتبقي
+  overdueCount: number;
+  overdueAmount: number;
+  missedCount: number;
+  rejectedCount: number;
+  oppositionCount: number;
+  accountClosedCount: number;
+  remainingCount: number;
+  remainingAmount: number;
+  paidCount: number;
+  paidAmount: number;
+  worstSeverity: ReceivableSeverity;
+  oldestDueDate: string | null; // أقدم استحقاق متأخر
+  lastDueDate: string | null; // آخر استحقاق غير محصّل
+}
+// الإجماليات فوق كل الزبائن المطابقين (لا صفحة العرض فقط)
+export interface DelinquentTotals {
+  customers: number;
+  remainingAmount: number;
+  overdueAmount: number;
+  overdueCount: number;
+  paidAmount: number;
+  paidCount: number;
+}
+
+// ============================================================
 // reports — زبائن الخطر (تكرار الأعطاب خلال الفترة)
 // يخدم RiskCustomersSection.
 // ============================================================
@@ -923,6 +971,10 @@ export interface IpcContract {
   "reports:getRiskCustomers": {
     input: RiskCustomersInput;
     output: RiskCustomersResult;
+  };
+  "reports:getDelinquentCustomers": {
+    input: DelinquentCustomersInput;
+    output: Paginated<DelinquentCustomer> & { totals: DelinquentTotals };
   };
   "reports:getTopProducts": {
     input: TopProductsInput;
