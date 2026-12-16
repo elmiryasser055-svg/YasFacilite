@@ -276,6 +276,10 @@ export const fr = {
     deleteContractWarning:
       "Le contrat, toutes ses lignes et échéances seront supprimés et disparaîtront des listes, rapports et exports.",
     selectedContract: "Contrat sélectionné",
+    // ── Client supprimé avec option « garder ses contrats » — archive ──
+    deletedCustomerBadge: "Client supprimé",
+    deletedCustomerNote:
+      "Ce client est supprimé — ses contrats sont affichés à titre d'archive historique ; aucun nouveau contrat ne peut lui être ajouté.",
     // ── Catégorie de prélèvement ──
     category: "Catégorie de prélèvement",
     categoryNone: "Sans catégorie (compte du magasin)",
