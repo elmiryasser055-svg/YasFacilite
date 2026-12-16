@@ -8,6 +8,9 @@ import { customers, stores } from "../../../db/schema";
 import { logChange, generateUuid } from "../../lib/sync";
 import { padCcp, normalizeCcp } from "../../lib/dateUtils";
 import { NotFoundError, BusinessRuleError } from "../../middleware/errors";
+// حذف عقود الزبون عند اختيار «حذف عقوده أيضًا» — من وحدة العقود (بلا
+// استيراد عكسي: contracts.service لا يستورد customers.service).
+import { deleteCustomerContracts } from "../contracts/contracts.service";
 import type { Session } from "../../lib/auth";
 import type {
   CreateCustomerInput,
@@ -171,13 +174,26 @@ export async function updateCustomer(
 }
 
 // ============================================================
-// delete (soft) — تعطيل الزبون
+// delete (soft) — حذف الزبون (مع خيار حذف عقوده أيضًا)
 // ============================================================
-
+// نافذة الحذف في صفحة الزبائن تسأل المستخدم: «هل تريد حذف عقوده أيضًا؟»
+// - deleteContracts=false (الافتراضي): يُحذف الزبون وحده — عقوده وأقساطه
+//   تبقى في القاعدة كسجلات تاريخية (تختفي من الشاشات لأن كل الاستعلامات
+//   تربط الزبون بـ isNull(deletedAt)، لكنها محفوظة للمراجعة).
+// - deleteContracts=true: تُحذف كل عقوده أيضًا بـ cascade ناعم
+//   (عقد → بنود → أقساط) عبر deleteCustomerContracts من contracts.service
+//   داخل نفس transaction — إما أن يُحذف الزبون وعقوده معًا أو لا شيء.
+// تُرجع إحصائيات ما حُذف لعرضها للمستخدم في رسالة النجاح.
 export async function deleteCustomer(
   id: number,
-  session: Session
-): Promise<{ success: true }> {
+  session: Session,
+  deleteContracts = false
+): Promise<{
+  success: true;
+  contractsDeleted: number;
+  itemsDeleted: number;
+  installmentsDeleted: number;
+}> {
   const db = getDb();
   const existing = db
     .select()
@@ -196,25 +212,35 @@ export async function deleteCustomer(
     throw new NotFoundError("الزبون غير موجود.");
   }
 
-  db.update(customers)
-    .set({
-      deletedAt: new Date().toISOString(),
-      isActive: false,
-      updatedAt: new Date().toISOString(),
-    })
-    .where(eq(customers.id, id))
-    .run();
+  return db.transaction((tx) => {
+    const now = new Date().toISOString();
 
-  logChange({
-    tx: db,
-    uuid: existing.uuid,
-    tableName: "customers",
-    operation: "delete",
-    data: null,
-    session,
+    tx.update(customers)
+      .set({
+        deletedAt: now,
+        isActive: false,
+        updatedAt: now,
+      })
+      .where(eq(customers.id, id))
+      .run();
+
+    logChange({
+      tx,
+      uuid: existing.uuid,
+      tableName: "customers",
+      operation: "delete",
+      data: null,
+      session,
+    });
+
+    // حذف عقود الزبون أيضًا (اختياري من نافذة الحذف) — نفس transaction:
+    // إن فشل حذف أي عقد يتراجع حذف الزبون معه (ذرّية كاملة).
+    const cascade = deleteContracts
+      ? deleteCustomerContracts(tx, id, session, now)
+      : { contractsDeleted: 0, itemsDeleted: 0, installmentsDeleted: 0 };
+
+    return { success: true as const, ...cascade };
   });
-
-  return { success: true };
 }
 
 // ============================================================

@@ -8,6 +8,7 @@ import {
   createCustomerSchema,
   updateCustomerSchema,
   customerIdSchema,
+  deleteCustomerSchema,
   searchCustomersSchema,
 } from "./customers.schema";
 import * as customersService from "./customers.service";
@@ -30,11 +31,16 @@ export const updateCustomerController = requireAuth(
   )
 );
 
-// حذف (soft) — يتطلب customers.delete
+// حذف (soft) — يتطلب customers.delete. deleteContracts اختياري:
+// نافذة الحذف تسأل «هل تريد حذف عقوده أيضًا؟» وتمرر اختيار المستخدم.
 export const deleteCustomerController = requireAuth(
   requirePermission("customers.delete", async (input, session) =>
-    withValidation(customerIdSchema, (validInput) =>
-      customersService.deleteCustomer(validInput.id, session)
+    withValidation(deleteCustomerSchema, (validInput) =>
+      customersService.deleteCustomer(
+        validInput.id,
+        session,
+        validInput.deleteContracts
+      )
     )(input)
   )
 );
@@ -52,4 +58,3 @@ export const getCustomerController = requireAuth(async (input, session) =>
     customersService.getCustomerById(validInput.id, session)
   )(input)
 );
-

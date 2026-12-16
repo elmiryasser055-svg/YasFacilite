@@ -33,6 +33,15 @@ export const updateCustomerSchema = z.object({
 // --- ID lookup ---
 export const customerIdSchema = z.object({ id: z.number().int().positive() });
 
+// --- Delete ---
+// deleteContracts: اختياري (default false) — عند true تُحذف كل عقود الزبون
+// وبنوده وأقساطه معه (نافذة «هل تريد حذف عقوده أيضًا؟» في صفحة الزبائن).
+// عند false يُحذف الزبون وحده وتبقى عقوده كسجلات تاريخية غير مرئية.
+export const deleteCustomerSchema = z.object({
+  id: z.number().int().positive(),
+  deleteContracts: z.boolean().optional().default(false),
+});
+
 // --- Search ---
 // .trim() يقصّ الفراغات الطرفية قبل الوصول للـ service — خط الدفاع الأول
 // ضد خلل «مسافة في البحث ⇒ لا نتائج» (الدالة نفسها تطبّع النص أيضًا).
