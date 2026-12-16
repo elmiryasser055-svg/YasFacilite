@@ -103,6 +103,9 @@ export function ContractsPage() {
   // الحالة المحلية — اختيار الزبون + العقد النشط
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
+  // زبون محذوف بخيار «الإبقاء على عقوده» — عقوده تُعرض للسجل فقط:
+  // بلا زر «عقد جديد» (backend يرفض الإنشاء لزبون محذوف) مع ملاحظة واضحة.
+  const isDeletedCustomer = selectedCustomer?.deletedAt != null;
 
   // نافذة الإنشاء
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -115,28 +118,20 @@ export function ContractsPage() {
   const deleteMutation = useIpcMutation("contractItems:delete", {
     onSuccess: () => {
       toast.success(t("contracts.deleted"));
-      invalidateIpcQueryPrefix(`contractItems:getByContract:${selectedContract?.id}`);
-      invalidateIpcQueryPrefix(`contracts:getInstallments:${selectedContract?.id}`);
-      invalidateIpcQueryPrefix(`contracts:getByCustomer:${selectedCustomer?.id}`);
+      // الإبطال تلقائي: useIpcMutation يُبطل كل الكاش ويُبلغ المكوّنات
+      // المركّبة فورًا (طبقة إدارة الحالة) — بلا إبطال يدوي لكل بادئة.
       setDeleteTarget(null);
     },
     onError: (err) => toast.error(translateError(err, t)),
   });
 
   // deleteContract mutation — حذف العقد المختار بكل بنوده وأقساطه.
-  // الإبطال أوسع من حذف البند: الأقساط المحذوفة تغيّر أرقام شاشة الاقتطاعات
-  // وكل التقارير (ملخص/اتجاه/متأخرات/متوقفون/أرباح) فنلغي كاشاتها أيضًا
-  // بدل انتظار انتهاء staleTime.
+  // الأقساط المحذوفة تغيّر أرقام شاشة الاقتطاعات وكل التقارير — الإبطال
+  // تلقائي الآن: useIpcMutation يُبطل كل الكاش ويُبلغ كل المكوّنات
+  // المركّبة فورًا (طبقة إدارة الحالة)، فلا حاجة لتعداد البادئات يدويًا.
   const deleteContractMutation = useIpcMutation("contracts:delete", {
     onSuccess: () => {
       toast.success(t("contracts.contractDeleted"));
-      invalidateIpcQueryPrefix(`contracts:getByCustomer:${selectedCustomer?.id}`);
-      if (selectedContract) {
-        invalidateIpcQueryPrefix(`contractItems:getByContract:${selectedContract.id}`);
-        invalidateIpcQueryPrefix(`contracts:getInstallments:${selectedContract.id}`);
-      }
-      invalidateIpcQueryPrefix("debits:");
-      invalidateIpcQueryPrefix("reports:");
       // إزالة الاختيار — التأثير التلقائي يعيد اختيار أول عقد متبقٍ
       setSelectedContract(null);
       setDeleteContractTarget(null);
@@ -180,7 +175,7 @@ export function ContractsPage() {
             >
               {t("common.back")}
             </Button>
-            {canCreate && (
+            {canCreate && !isDeletedCustomer && (
               <Button
                 leftIcon={<Plus className="h-4 w-4" />}
                 onClick={() => setShowCreateModal(true)}
@@ -191,6 +186,13 @@ export function ContractsPage() {
           </>
         }
       />
+
+      {/* زبون محذوف بعقود محفوظة — ملاحظة توضح أن العرض للسجل فقط */}
+      {isDeletedCustomer && (
+        <p className="rounded-xl border border-[var(--color-danger-500)] bg-[var(--color-danger-50)] px-4 py-2.5 text-sm text-[var(--color-danger-700)]">
+          {t("contracts.deletedCustomerNote")}
+        </p>
+      )}
 
       {/* مساحة عمل الزبون: بطاقة + شريط عقود + ملخص + بنود بدفعاتها */}
       <CustomerContractsWorkspace
@@ -280,9 +282,12 @@ function CustomerPicker({
     setPage(1);
   }, [debouncedQuery]);
 
+  // includeDeleted: عقد الزبون المحذوف بخيار «الإبقاء على عقوده» يبقى
+  // قابلًا للتصفح — يظهر الزبون المحذوف هنا (بشارة) ما دام يملك عقدًا
+  // غير محذوف (فلتر backend). هذه القائمة لصفحة العقود وحدها.
   const { data, isLoading, isFetching, error, refetch } = useIpcQuery(
     "customers:search",
-    { query: debouncedQuery, page, pageSize: CUSTOMER_PAGE_SIZE },
+    { query: debouncedQuery, page, pageSize: CUSTOMER_PAGE_SIZE, includeDeleted: true },
     { cacheKey: `${CUSTOMER_SEARCH_PREFIX}:${debouncedQuery}:${page}` }
   );
 
@@ -297,8 +302,15 @@ function CustomerPicker({
             <User className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <p className="truncate font-medium text-[var(--text-primary)]">
-              {c.firstName} {c.lastName}
+            <p className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+              <span className="truncate">
+                {c.firstName} {c.lastName}
+              </span>
+              {c.deletedAt && (
+                <span className="shrink-0 rounded-full border border-[var(--color-danger-500)] px-1.5 py-px text-[10px] font-semibold text-[var(--color-danger-600)]">
+                  {t("contracts.deletedCustomerBadge")}
+                </span>
+              )}
             </p>
             {c.phone && (
               <p className="text-xs text-[var(--text-muted)]">{c.phone}</p>
