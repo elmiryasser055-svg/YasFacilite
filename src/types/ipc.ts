@@ -57,6 +57,7 @@ export const IPC_CHANNELS = {
 
   // debits — الدورة الشهرية
   DEBITS_GET_MONTHLY: "debits:getMonthly",
+  // (القناة باسمها القديم — تصدّر الآن الزبائن الحديثو التسجيل)
   DEBITS_EXPORT_BALAYAGE: "debits:exportBalayage",
   DEBITS_IMPORT_RETOUR: "debits:importRetour",
   DEBITS_UPDATE_STATUS: "debits:updateStatus",
@@ -286,10 +287,10 @@ export interface DebitsStats {
   accountClosed: number;
   manualPaid: number;
 }
-export interface ExportBalayageInput {
-  month: number;
-  year: number;
-  categoryId?: number; // فلتر الفئة — اختياري؛ بدون الفلتر = كل الفئات
+export interface ExportNewCustomersInput {
+  month: number; // شهر التسجيل المطلوب (وليس شهر استحقاق الأقساط)
+  year: number; // سنة التسجيل المطلوبة
+  categoryId?: number; // فلتر الفئة — اختياري؛ يقصّ القائمة على زبائن لهم بند في الفئة
 }
 export interface ImportRetourInput {
   filePath: string;
@@ -470,7 +471,7 @@ export interface RestoreBackupResult {
   success: true;
   requiresRestart: true;
 }
-export interface ExportBalayageResult {
+export interface ExportNewCustomersResult {
   filePath: string;
   rowCount: number;
 }
@@ -556,7 +557,7 @@ export interface ProfitReport {
   totalProfit: number;
   items: Array<{
     productName: string;
-    sellingPrice: number;
+    sellingPrice: string;
     costPrice: number | null;
     profit: number;
     date: string;
@@ -912,8 +913,8 @@ export interface IpcContract {
     };
   };
   "debits:exportBalayage": {
-    input: ExportBalayageInput;
-    output: ExportBalayageResult;
+    input: ExportNewCustomersInput;
+    output: ExportNewCustomersResult;
   };
   "debits:importRetour": {
     input: ImportRetourInput;
