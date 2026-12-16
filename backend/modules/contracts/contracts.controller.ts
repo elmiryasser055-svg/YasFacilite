@@ -57,3 +57,12 @@ export const deleteContractItemController = requireAuth(
     )(input)
   )
 );
+
+// حذف عقد كامل (بنوده وأقساطه معه) — يتطلب contracts.delete نفس صلاحية حذف البند
+export const deleteContractController = requireAuth(
+  requirePermission("contracts.delete", async (input, session) =>
+    withValidation(contractIdSchema, (validInput) =>
+      contractsService.deleteContract(validInput.id, session)
+    )(input)
+  )
+);

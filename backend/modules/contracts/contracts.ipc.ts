@@ -34,4 +34,9 @@ export function registerContractsIpcHandlers() {
   ipcMain.handle("contractItems:delete", (_e, input) =>
     withErrorHandling("contractItems:delete", controller.deleteContractItemController)(input)
   );
+
+  // حذف عقد كامل — العقد + بنوده + أقساطه (زر «حذف العقد» في صفحة العقود)
+  ipcMain.handle("contracts:delete", (_e, input) =>
+    withErrorHandling("contracts:delete", controller.deleteContractController)(input)
+  );
 }

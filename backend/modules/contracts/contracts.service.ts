@@ -519,3 +519,179 @@ export async function deleteContractItem(
 
   return { success: true };
 }
+
+// ============================================================
+// حذف العقد (soft) — العقد + بنوده + أقساطه في transaction واحدة
+// ============================================================
+// [لماذا علامة حذف على الأقساط أيضًا؟] تقارير الملخص/الاتجاه/المتأخرات/
+// المتوقفين عن الدفع تقرأ installments مباشرة (بلا JOIN مع contract_items)
+// بفلتر isNull(installments.deletedAt) وحده — لو حذفنا العقد وبنوده فقط
+// لأستمرت أقساطه في الظهور للزبون في كل التقارير. علامة الحذف على الأقساط
+// تجعل العقد يختفي كوحدة واحدة من كل الشاشات والتقارير والتصدير.
+// الحذف ناعم في كل الطبقات (لا DELETE فعلي) — تُسجَّل كل عمليات الحذف
+// في change_log (delete لكل بند + العقد) مع بقاء أقساط محتسبة مسبقًا
+// في القاعدة كسجل مرجعي غير مرئي.
+//
+// ملاحظة أخلاقية على logChange للأقساط: لا نكتب entry لكل قسط (قد تبلغ
+// 120 قسطًا للعقد الواحد) — entry حذف البند يكفي لأن الأقساط يملكها
+// cascade في schema، وحذف العقد entry واحد يغطي مجموعته.
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyDb = any; // transaction context (BetterSQLite3Database or SQLiteTransaction) — نفس نمط sync.ts
+
+export interface ContractCascadeResult {
+  itemsDeleted: number;
+  installmentsDeleted: number;
+}
+
+// helper داخلي — يُنفَّذ داخل transaction المستدعي (deleteContract أو
+// deleteCustomer من customers.service). يستقبل tx وليس db لضمان ذرّية العملية.
+function softDeleteContractCascade(
+  tx: AnyDb,
+  contract: typeof contracts.$inferSelect,
+  session: Session,
+  now: string
+): ContractCascadeResult {
+  // 1) البنود غير المحذوفة — علامة حذف + status cancelled (نفس سلوك deleteContractItem)
+  const items = tx
+    .select()
+    .from(contractItems)
+    .where(
+      and(
+        eq(contractItems.contractId, contract.id),
+        eq(contractItems.storeId, session.storeId),
+        isNull(contractItems.deletedAt)
+      )
+    )
+    .all();
+
+  if (items.length > 0) {
+    tx.update(contractItems)
+      .set({ deletedAt: now, status: "cancelled", updatedAt: now })
+      .where(
+        and(
+          eq(contractItems.contractId, contract.id),
+          isNull(contractItems.deletedAt)
+        )
+      )
+      .run();
+  }
+
+  // 2) الأقساط غير المحذوفة (بما فيها أجزاء التقسيم split وأقساط محتسبة
+  //    مسبقًا deducted/manual_paid) — علامة حذف ناعمة بلا تغيير status:
+  //    عمود status لا يحمل قيمة "cancelled" في enum الأقساط.
+  const instResult = tx
+    .update(installments)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(installments.contractId, contract.id),
+        isNull(installments.deletedAt)
+      )
+    )
+    .run();
+
+  // 3) العقد نفسه — علامة حذف + status cancelled
+  tx.update(contracts)
+    .set({ deletedAt: now, status: "cancelled", updatedAt: now })
+    .where(eq(contracts.id, contract.id))
+    .run();
+
+  // 4) change_log — entry لكل بند + entry للعقد (الأقساط بلا entries —
+  //    انظر الملاحظة أعلاه)
+  for (const item of items) {
+    logChange({
+      tx,
+      uuid: item.uuid,
+      tableName: "contract_items",
+      operation: "delete",
+      data: null,
+      session,
+    });
+  }
+  logChange({
+    tx,
+    uuid: contract.uuid,
+    tableName: "contracts",
+    operation: "delete",
+    data: null,
+    session,
+  });
+
+  return {
+    itemsDeleted: items.length,
+    installmentsDeleted: instResult.changes,
+  };
+}
+
+// deleteContract — حذف عقد واحد بكل ما يحتويه. تُستدعى من contracts:delete
+// (زر «حذف العقد» في صفحة العقود) وتُرجع إحصائيات ما حُذف لعرضها للمستخدم.
+export async function deleteContract(
+  id: number,
+  session: Session
+): Promise<{ success: true; itemsDeleted: number; installmentsDeleted: number }> {
+  const db = getDb();
+
+  const contract = db
+    .select()
+    .from(contracts)
+    .where(
+      and(
+        eq(contracts.id, id),
+        eq(contracts.storeId, session.storeId),
+        isNull(contracts.deletedAt)
+      )
+    )
+    .limit(1)
+    .all()[0];
+
+  if (!contract) {
+    throw new NotFoundError("العقد غير موجود.");
+  }
+
+  return db.transaction((tx) => {
+    const result = softDeleteContractCascade(
+      tx,
+      contract,
+      session,
+      new Date().toISOString()
+    );
+    return { success: true as const, ...result };
+  });
+}
+
+// deleteCustomerContracts — حذف كل عقود زبون (تُستدعى من customers.service
+// داخل transaction حذف الزبون عند اختيار «حذف عقوده أيضًا»). تجلب العقود
+// غير المحذوفة للزبون ثم تحذف كل واحد بـ cascade العقد → البنود → الأقساط.
+export function deleteCustomerContracts(
+  tx: AnyDb,
+  customerId: number,
+  session: Session,
+  now: string
+): { contractsDeleted: number; itemsDeleted: number; installmentsDeleted: number } {
+  const customerContracts = tx
+    .select()
+    .from(contracts)
+    .where(
+      and(
+        eq(contracts.customerId, customerId),
+        eq(contracts.storeId, session.storeId),
+        isNull(contracts.deletedAt)
+      )
+    )
+    .all();
+
+  let itemsDeleted = 0;
+  let installmentsDeleted = 0;
+  for (const contract of customerContracts) {
+    const r = softDeleteContractCascade(tx, contract, session, now);
+    itemsDeleted += r.itemsDeleted;
+    installmentsDeleted += r.installmentsDeleted;
+  }
+
+  return {
+    contractsDeleted: customerContracts.length,
+    itemsDeleted,
+    installmentsDeleted,
+  };
+}

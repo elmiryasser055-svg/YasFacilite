@@ -33,6 +33,8 @@ const ALLOWED_CHANNELS: string[] = [
   "contracts:get",
   "contractItems:getByContract",
   "contractItems:delete",
+  // حذف عقد كامل (بنوده وأقساطه معه) — زر «حذف العقد» في صفحة العقود
+  "contracts:delete",
   // دفعات (أقساط) عقد — قسم «دفعات العقد» في صفحة العقود
   "contracts:getInstallments",
   // debits
