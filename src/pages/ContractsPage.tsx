@@ -26,9 +26,10 @@
 //   - customers:search            → اختيار الزبون
 //   - contracts:getByCustomer     → عقود زبون (شريط العقود)
 //   - contractItems:getByContract → بنود عقد
-//   - contracts:getInstallments   → دفعات العقد (الأقساط) — تُجمَّع حسب البند
+//   - contracts:getInstallments   → دفعات العقد (الأقساط) — تُجمّع حسب البند
 //   - contracts:createItem        → إضافة بند (عبر المكوّن المشترك)
 //   - contractItems:delete        → حذف بند مع أقساطه
+//   - contracts:delete            → حذف العقد كامل (بنوده وأقساطه معه)
 //   - categories:list             → فئات الاقتطاع (عرض فئة كل بند + حسابها)
 //
 // الصلاحيات: contracts.create / contracts.delete (الرؤية لكل الأدوار)
@@ -105,8 +106,10 @@ export function ContractsPage() {
 
   // نافذة الإنشاء
   const [showCreateModal, setShowCreateModal] = useState(false);
-  // تأكيد الحذف
+  // تأكيد الحذف (بند)
   const [deleteTarget, setDeleteTarget] = useState<ContractItem | null>(null);
+  // تأكيد الحذف (العقد كامل)
+  const [deleteContractTarget, setDeleteContractTarget] = useState<Contract | null>(null);
 
   // delete mutation — على مستوى أعلى المكون (قواعد الـ hooks)
   const deleteMutation = useIpcMutation("contractItems:delete", {
@@ -116,6 +119,27 @@ export function ContractsPage() {
       invalidateIpcQueryPrefix(`contracts:getInstallments:${selectedContract?.id}`);
       invalidateIpcQueryPrefix(`contracts:getByCustomer:${selectedCustomer?.id}`);
       setDeleteTarget(null);
+    },
+    onError: (err) => toast.error(translateError(err, t)),
+  });
+
+  // deleteContract mutation — حذف العقد المختار بكل بنوده وأقساطه.
+  // الإبطال أوسع من حذف البند: الأقساط المحذوفة تغيّر أرقام شاشة الاقتطاعات
+  // وكل التقارير (ملخص/اتجاه/متأخرات/متوقفون/أرباح) فنلغي كاشاتها أيضًا
+  // بدل انتظار انتهاء staleTime.
+  const deleteContractMutation = useIpcMutation("contracts:delete", {
+    onSuccess: () => {
+      toast.success(t("contracts.contractDeleted"));
+      invalidateIpcQueryPrefix(`contracts:getByCustomer:${selectedCustomer?.id}`);
+      if (selectedContract) {
+        invalidateIpcQueryPrefix(`contractItems:getByContract:${selectedContract.id}`);
+        invalidateIpcQueryPrefix(`contracts:getInstallments:${selectedContract.id}`);
+      }
+      invalidateIpcQueryPrefix("debits:");
+      invalidateIpcQueryPrefix("reports:");
+      // إزالة الاختيار — التأثير التلقائي يعيد اختيار أول عقد متبقٍ
+      setSelectedContract(null);
+      setDeleteContractTarget(null);
     },
     onError: (err) => toast.error(translateError(err, t)),
   });
@@ -175,6 +199,7 @@ export function ContractsPage() {
         onSelectContract={setSelectedContract}
         canDelete={canDelete}
         onDeleteItem={setDeleteTarget}
+        onDeleteContract={setDeleteContractTarget}
       />
 
       {/* نافذة إضافة بند — المكوّن المشترك */}
@@ -211,6 +236,25 @@ export function ContractsPage() {
           await deleteMutation.mutateAsync({ id: deleteTarget.id });
         }}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* تأكيد حذف العقد كامل — العقد + كل بنوده وأقساطه */}
+      <ConfirmDialog
+        open={deleteContractTarget !== null}
+        title={t("contracts.deleteContractConfirm")}
+        description={
+          deleteContractTarget
+            ? `${deleteContractTarget.year} — #${String(deleteContractTarget.sequence).padStart(4, "0")} · ${t("contracts.deleteContractWarning")}`
+            : undefined
+        }
+        confirmLabel={t("common.delete")}
+        variant="danger"
+        isLoading={deleteContractMutation.isLoading}
+        onConfirm={async () => {
+          if (!deleteContractTarget) return;
+          await deleteContractMutation.mutateAsync({ id: deleteContractTarget.id });
+        }}
+        onCancel={() => setDeleteContractTarget(null)}
       />
     </div>
   );
@@ -362,12 +406,14 @@ function CustomerContractsWorkspace({
   onSelectContract,
   canDelete,
   onDeleteItem,
+  onDeleteContract,
 }: {
   customer: Customer;
   selectedContract: Contract | null;
   onSelectContract: (c: Contract | null) => void;
   canDelete: boolean;
   onDeleteItem: (item: ContractItem) => void;
+  onDeleteContract: (c: Contract) => void;
 }) {
   const { t } = useTranslation();
 
@@ -461,6 +507,26 @@ function CustomerContractsWorkspace({
       {/* ملخص العقد المختار + بنوده مع دفعاته */}
       {selectedContract && (
         <>
+          {/* عنوان الملخص + زر حذف العقد — الحذف يصيب العقد المختار وحده */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              {t("contracts.selectedContract")}
+              <span className="ms-2 font-mono text-xs text-[var(--text-muted)]" dir="ltr">
+                {selectedContract.year} · #{String(selectedContract.sequence).padStart(4, "0")}
+              </span>
+            </h3>
+            {canDelete && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                onClick={() => onDeleteContract(selectedContract)}
+              >
+                {t("contracts.deleteContract")}
+              </Button>
+            )}
+          </div>
+
           <ContractSummary
             items={items ?? []}
             installments={installments ?? []}
@@ -732,7 +798,7 @@ function ContractSummary({
 //   - الفئة ووجهة الاستقطاع وسعر البيع
 //   - شريط تحصيل البند (المقتطع / الإجمالي)
 //   - أقساط البند مرتبة (رقم، استحقاق، مبلغ، حالة، شارة «جزء i من N»)
-// الدفعات تُجمَّع حسب البند عبر المرجع: أجزاء التقسيم تحمل مرجع الأصل
+// الدفعات تُجمّع حسب البند عبر المرجع: أجزاء التقسيم تحمل مرجع الأصل
 // مضافًا إليه "-N" لذا نُقارن بالجزء قبل الشرطة.
 function ContractItemsWithPayments({
   contract,
