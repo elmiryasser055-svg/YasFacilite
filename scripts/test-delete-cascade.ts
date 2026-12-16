@@ -17,6 +17,8 @@
 //   6) deleteCustomer مع deleteContracts: كل عقود الزبون وبنوده وأقساطه
 //      تُحذف داخل نفس transaction + الإحصائيات صحيحة
 //   7) change_log: entry لكل عقد وكل بند محذوف + الزبون
+//   8) customers:search includeDeleted: الزبون المحذوف بعقود محفوظة يظهر
+//      لصفحة العقود فقط (بشارة) — والذي حُذفت عقوده كلها يختفي نهائيًا
 
 import fs from "node:fs";
 import path from "node:path";
@@ -41,7 +43,10 @@ import {
   getContractsByCustomer,
   getInstallmentsByContract,
 } from "../backend/modules/contracts/contracts.service";
-import { deleteCustomer } from "../backend/modules/customers/customers.service";
+import {
+  deleteCustomer,
+  searchCustomers,
+} from "../backend/modules/customers/customers.service";
 import { getDelinquentCustomers } from "../backend/modules/reports/reports.service";
 import {
   stores,
@@ -526,6 +531,47 @@ async function run() {
   check("change_log contract_items: 3", delCount("contract_items") === 3, delCount("contract_items"));
   check("change_log customers: 2", delCount("customers") === 2, delCount("customers"));
   check("change_log installments: 0 (لا entries للأقساط — cascade يغطيها)", delCount("installments") === 0, delCount("installments"));
+
+  // ---------- 9) البحث includeDeleted — عقود الزبون المحذوف تبقى قابلة للتصفح ----------
+  // صفحة العقود تمرر includeDeleted=true: يظهر الزبون المحذوف الذي ما زال
+  // يملك عقدًا غير محذوف (B بخيار «الإبقاء على عقوده») — أما A (حُذفت
+  // عقوده كلها) فيختفي حتى من هذه القائمة. بدون الخيار: القائمة نظيفة.
+  console.log("\n[9] customers:search — includeDeleted (صفحة العقود)");
+  const plain = await searchCustomers(
+    { query: "", page: 1, pageSize: 30, includeDeleted: false },
+    session as never
+  );
+  check("بدون includeDeleted: الزبونان محذوفان → القائمة فارغة", plain.total === 0, plain);
+
+  const incl = await searchCustomers(
+    { query: "", page: 1, pageSize: 30, includeDeleted: true },
+    session as never
+  );
+  check(
+    "مع includeDeleted: B فقط (عقد محفوظ) وليس A (عقود محذوفة)",
+    incl.total === 1 && incl.items[0]?.id === custB && incl.items[0]?.deletedAt != null,
+    incl
+  );
+
+  const byToken = await searchCustomers(
+    { query: "Said", page: 1, pageSize: 30, includeDeleted: true },
+    session as never
+  );
+  check(
+    "البحث بالاسم مع includeDeleted: B يُعثر عليه رغم حذفه",
+    byToken.total === 1 && byToken.items[0]?.id === custB,
+    byToken
+  );
+
+  const goneA = await searchCustomers(
+    { query: "Ahmed", page: 1, pageSize: 30, includeDeleted: true },
+    session as never
+  );
+  check(
+    "A لا يعود حتى مع includeDeleted — لا يملك أي عقد غير محذوف",
+    goneA.total === 0,
+    goneA
+  );
 
   // ============================================================
   console.log(`\n${failures === 0 ? "✓ كل الفحوصات ناجحة" : `✗ ${failures} فحص فاشل`}`);

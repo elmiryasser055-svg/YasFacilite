@@ -45,10 +45,17 @@ export const deleteCustomerSchema = z.object({
 // --- Search ---
 // .trim() يقصّ الفراغات الطرفية قبل الوصول للـ service — خط الدفاع الأول
 // ضد خلل «مسافة في البحث ⇒ لا نتائج» (الدالة نفسها تطبّع النص أيضًا).
+//
+// includeDeleted (افتراضي false):
+//   صفحة العقود تمرر true حتى تظل عقود الزبون المحذوف بخيار «الإبقاء على
+//   عقوده» قابلة للتصفح — الزبون المحذوف يظهر في قائمة العقود فقط إن كان
+//   يملك عقدًا واحدًا غير محذوف (فلتر EXISTS داخل الـ service)، مع شارة
+//   «زبون محذوف» في الواجهة. صفحة الزبائن لا تمرره فتظل القائمة نظيفة.
 export const searchCustomersSchema = z.object({
   query: z.string().trim().max(100),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(30),
+  includeDeleted: z.boolean().optional().default(false),
 });
 
 // --- استخراج الأنواع ---

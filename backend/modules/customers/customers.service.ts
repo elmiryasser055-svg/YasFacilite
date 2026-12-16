@@ -2,9 +2,9 @@
 // منطق إدارة الزبائن + وصول DB عبر Drizzle.
 // لا يستورد electron — قابل للاختبار منفردًا.
 
-import { eq, and, like, or, isNull, count, sql } from "drizzle-orm";
+import { eq, and, like, or, isNull, count, sql, exists } from "drizzle-orm";
 import { getDb } from "../../lib/db";
-import { customers, stores } from "../../../db/schema";
+import { customers, stores, contracts } from "../../../db/schema";
 import { logChange, generateUuid } from "../../lib/sync";
 import { padCcp, normalizeCcp } from "../../lib/dateUtils";
 import { NotFoundError, BusinessRuleError } from "../../middleware/errors";
@@ -275,9 +275,31 @@ export async function searchCustomers(
     );
   });
 
+  // includeDeleted=true (صفحة العقود): يُضاف الزبائن المحذوفون الذين ما زالوا
+  // يملكون عقدًا واحدًا غير محذوف — خيار «الإبقاء على عقوده» عند حذف الزبون
+  // يجعل عقوده سجلات تاريخية، وهنا تُتيح صفحة العقود تصفّحها بدل اختفائها
+  // (كان يُفهم خطأً أن الحذف أفقها). الزبائن النشطون يظهرون دائمًا.
+  const includeDeletedFilter = input.includeDeleted
+    ? or(
+        isNull(customers.deletedAt),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(contracts)
+            .where(
+              and(
+                eq(contracts.customerId, customers.id),
+                eq(contracts.storeId, session.storeId),
+                isNull(contracts.deletedAt)
+              )
+            )
+        )
+      )
+    : isNull(customers.deletedAt);
+
   const whereClause = and(
     eq(customers.storeId, session.storeId),
-    isNull(customers.deletedAt),
+    includeDeletedFilter,
     ...tokenMatches
   );
 
