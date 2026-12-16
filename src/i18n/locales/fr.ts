@@ -211,7 +211,18 @@ export const fr = {
     created: "Client créé",
     updated: "Client modifié",
     deleted: "Client supprimé",
-    deleteConfirm: "Supprimer ce client ? Ses contrats et échéances seront aussi supprimés.",
+    deleteConfirm: "Supprimer ce client ?",
+    // Fenêtre de suppression — question explicite sur le sort des contrats du client
+    deleteContractsQuestion: "Voulez-vous aussi supprimer ses contrats ?",
+    deleteKeepContracts: "Garder ses contrats",
+    deleteKeepContractsHint:
+      "Seul le client est supprimé — ses contrats et échéances restent dans la base comme archives historiques.",
+    deleteWithContracts: "Supprimer aussi ses contrats",
+    deleteWithContractsHint:
+      "Tous ses contrats, lignes et échéances sont supprimés et disparaissent des listes, rapports et exports.",
+    deleteOnly: "Supprimer uniquement le client",
+    deleteBoth: "Supprimer le client et ses contrats",
+    deletedWithContracts: "Client et contrats supprimés",
     duplicateCcp: "Un client avec ce CCP existe déjà",
     contractsCount: "Contrats",
     paymentsTotal: "Total payé",
@@ -258,6 +269,13 @@ export const fr = {
     created: "Contrat créé",
     deleted: "Ligne supprimée",
     deleteItemConfirm: "Supprimer cette ligne et toutes ses échéances ?",
+    // ── Suppression du contrat entier — bouton « Supprimer le contrat » ──
+    deleteContract: "Supprimer le contrat",
+    contractDeleted: "Contrat supprimé",
+    deleteContractConfirm: "Supprimer ce contrat ?",
+    deleteContractWarning:
+      "Le contrat, toutes ses lignes et échéances seront supprimés et disparaîtront des listes, rapports et exports.",
+    selectedContract: "Contrat sélectionné",
     // ── Catégorie de prélèvement ──
     category: "Catégorie de prélèvement",
     categoryNone: "Sans catégorie (compte du magasin)",

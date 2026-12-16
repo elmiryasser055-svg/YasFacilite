@@ -213,7 +213,18 @@ export const ar = {
     created: "تم إنشاء الزبون",
     updated: "تم تعديل الزبون",
     deleted: "تم حذف الزبون",
-    deleteConfirm: "حذف هذا الزبون؟ ستُحذف عقوده وأقساطه أيضًا.",
+    deleteConfirm: "حذف هذا الزبون؟",
+    // نافذة الحذف — سؤال صريح عن مصير عقود الزبون (خياران بدل تأكيد عمياء)
+    deleteContractsQuestion: "هل تريد حذف عقوده أيضًا؟",
+    deleteKeepContracts: "الإبقاء على عقوده",
+    deleteKeepContractsHint:
+      "يُحذف الزبون فقط وتبقى عقوده وأقساطه في القاعدة كسجلات تاريخية.",
+    deleteWithContracts: "حذف عقوده أيضًا",
+    deleteWithContractsHint:
+      "تُحذف كل عقوده وبنوده وأقساطه وتختفي من القوائم والتقارير والتصدير.",
+    deleteOnly: "حذف الزبون فقط",
+    deleteBoth: "حذف الزبون وعقوده",
+    deletedWithContracts: "تم حذف الزبون وعقوده",
     duplicateCcp: "زبون بنفس CCP موجود بالفعل",
     contractsCount: "العقود",
     paymentsTotal: "إجمالي المدفوع",
@@ -260,6 +271,13 @@ export const ar = {
     created: "تم إنشاء العقد",
     deleted: "تم حذف البند",
     deleteItemConfirm: "حذف هذا البند مع كل أقساطه؟",
+    // ── حذف العقد كامل — زر «حذف العقد» أعلى الملخص ──
+    deleteContract: "حذف العقد",
+    contractDeleted: "تم حذف العقد",
+    deleteContractConfirm: "حذف هذا العقد؟",
+    deleteContractWarning:
+      "سيُحذف العقد مع كل بنوده وأقساطه ويختفي من القوائم والتقارير والتصدير.",
+    selectedContract: "العقد المختار",
     // ── فئة الاقتطاع ──
     category: "فئة الاقتطاع",
     categoryNone: "بدون فئة (حساب المتجر)",
