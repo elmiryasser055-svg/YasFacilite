@@ -9,7 +9,6 @@ import {
   or,
   sum,
   sql,
-  desc,
   type SQL,
 } from "drizzle-orm";
 import fs from "node:fs";
@@ -22,10 +21,11 @@ import {
   categories,
   customers,
   contracts,
+  stores,
 } from "../../../db/schema";
 import {
-  exportNewCustomers,
-  type NewCustomerRow,
+  exportBalayage,
+  type BalayageRow,
 } from "../../lib/excelExport";
 import { logChange, generateUuid } from "../../lib/sync";
 import { NotFoundError, BusinessRuleError } from "../../middleware/errors";
@@ -192,133 +192,128 @@ export async function getMonthlyDebits(
 }
 
 // ============================================================
-// exportNewCustomers — تصدير الزبائن الحديثو التسجيل بصيغة xlsx
+// exportNewCustomers — تصدير ETAT BALAYAGE للزبائن الجدد بصيغة xlsx
 // ============================================================
-// [تغيير كامل — كان ETAT BALAYAGE] الزر الذي كان يصدّر ملف البنك
-// (أقساط الشهر المستحقة لـ Algérie Poste) يصدّر الآن قائمة الزبائن
-// المسجّلين خلال الشهر/السنة المختارين — بطلب المستخدم.
-//  - الفترة = الشهر/السنة المُرسلان من الواجهة (افتراضيًا الشهر الحالي
-//    = «حديثو التسجيل» فعليًا) — الفلترة على customers.createdAt.
-//  - الفئة اختيارية: تقصّ القائمة على الزبائن الذين لديهم بند غير
-//    محذوف في تلك الفئة (عبر contracts → contract_items).
-//  - لكل زبون: تاريخ التسجيل + الاسم واللقب + CCP/CLE + الهاتف +
-//    العنوان + عدد عقوده غير المحذوفة + مجموع أقساطه الشهرية
-//    (Σ amount) + إجمالي مبلغ عقوده (Σ amount × nbrEcheance).
-//  - الترتيب: الأحدث تسجيلًا أولًا ثم اللقب ثم الاسم.
-//  - الزبون المحذوف ناعمًا (deletedAt) مستبعد دائمًا.
+// [الأعمدة مثل السابق — البيانات للزبائن الجدد] الزر يصدّر ملف
+// ETAT BALAYAGE بنفس أعمدة الملف السابق تمامًا (14 عمودًا: CompteA/
+// CLE/NOM/PRENOM/MontantVo/CompteB/CLE/DDebut/DFin/Date Creation/
+// Mois Traite/Nbr echeance/Jour Prel/Reference — ورقة Feuil1)، لكن
+// بياناته الآن = الزبائن الجدد الذين **بدأوا عقودهم** في الشهر/السنة
+// المختارين — بطلب المستخدم.
+//  - الشرط: ddebut للبند داخل الشهر المطلوب (strftime '%Y-%m') —
+//    أي العقود التي بدأ اقتطاعها في هذا الشهر، وليس شهر تسجيل الزبون
+//    ولا شهر استحقاق باقي الأقساط.
+//  - صف واحد لكل بند (item) بدأ في الشهر — زبون له بندان بدآ في نفس
+//    الشهر يظهر بسطرين، كما في الملف السابق تمامًا.
+//  - CompteB/CLE = حساب الفئة المرتبطة بالبند إن وُجدت، وإلا حساب
+//    المحل (نفس توجيه الملف السابق).
+//  - المستبعد دائمًا: الزبون/العقد/البند المحذوف ناعمًا (deletedAt)
+//    + البنود والعقود الملغاة (status="cancelled" — ليست عقودًا
+//    فعلية تُرسل للبنك).
+//  - الفئة اختيارية: تقصّ القائمة على البنود في تلك الفئة.
+//  - الترتيب: اللقب ثم الاسم ثم المرجع (ثبات في الملف).
 
-// جمع الزبائن الحديثو التسجيل + إحصائيات عقودهم — مفصولة عن حوار
-// الحفظ (dialog) لتُختبر في سكربتات الاختبار خارج Electron.
-export function collectNewCustomers(
+// جمع بنود العقود التي بدأت في الشهر المحدد على شكل صفوف BALAYAGE —
+// مفصولة عن حوار الحفظ (dialog) لتُختبر في سكربتات الاختبار خارج Electron.
+export function collectNewCustomersBalayageRows(
   input: ExportNewCustomersInput,
   session: Session
-): NewCustomerRow[] {
+): BalayageRow[] {
   const db = getDb();
 
+  // قراءة المحل (لـ CompteB/CLE الافتراضيين للبنود بدون فئة)
+  const store = db
+    .select()
+    .from(stores)
+    .where(eq(stores.id, session.storeId))
+    .limit(1)
+    .all()[0];
+  if (!store) {
+    throw new NotFoundError("المحل غير موجود.");
+  }
+
+  const monthKey = `${input.year}-${String(input.month).padStart(2, "0")}`;
+
   const conditions: SQL[] = [
-    eq(customers.storeId, session.storeId),
-    isNull(customers.deletedAt),
-    // حديثو التسجيل = createdAt داخل الشهر/السنة المطلوبين.
-    // createdAt مخزّن ISO ("YYYY-MM-DD..." مع T أو فراغ) — strftime
-    // يقرأه مباشرة، نفس أسلوب reports.service.ts.
-    sql`strftime('%Y-%m', ${customers.createdAt}) = ${`${input.year}-${String(input.month).padStart(2, "0")}`}`,
+    eq(contractItems.storeId, session.storeId),
+    isNull(contractItems.deletedAt),
+    ne(contractItems.status, "cancelled"),
+    // «بدأ عقده في الشهر المحدد» = ddebut داخل الشهر/السنة المطلوبين.
+    // ddebut مخزّن ISO ("YYYY-MM-DD...") — strftime يقرأه مباشرة،
+    // نفس أسلوب reports.service.ts وcreatedAt سابقًا.
+    sql`strftime('%Y-%m', ${contractItems.ddebut}) = ${monthKey}`,
   ];
 
-  // الفئة الاختيارية: معرّفات الزبائن الذين لديهم بند غير محذوف في
-  // تلك الفئة (البند عبر عقده). لا بنود في الفئة → قائمة فارغة فورًا.
+  // الفئة الاختيارية — تقصّ القائمة على البنود في تلك الفئة.
   if (input.categoryId != null) {
-    const idsInCategory = db
-      .select({ customerId: contracts.customerId })
-      .from(contractItems)
-      .innerJoin(
-        contracts,
-        and(
-          eq(contractItems.contractId, contracts.id),
-          eq(contracts.storeId, session.storeId),
-          isNull(contracts.deletedAt)
-        )
-      )
-      .where(
-        and(
-          eq(contractItems.storeId, session.storeId),
-          eq(contractItems.categoryId, input.categoryId),
-          isNull(contractItems.deletedAt)
-        )
-      )
-      .all()
-      .map((r) => r.customerId);
-    if (idsInCategory.length === 0) return [];
-    conditions.push(inArray(customers.id, idsInCategory));
+    conditions.push(eq(contractItems.categoryId, input.categoryId));
   }
 
   const matched = db
-    .select()
-    .from(customers)
+    .select({ item: contractItems, customer: customers })
+    .from(contractItems)
+    .innerJoin(
+      contracts,
+      and(
+        eq(contractItems.contractId, contracts.id),
+        eq(contracts.storeId, session.storeId),
+        isNull(contracts.deletedAt),
+        ne(contracts.status, "cancelled")
+      )
+    )
+    .innerJoin(
+      customers,
+      and(
+        eq(contracts.customerId, customers.id),
+        eq(customers.storeId, session.storeId),
+        isNull(customers.deletedAt)
+      )
+    )
     .where(and(...conditions))
-    // الأحدث تسجيلًا أولًا ثم اللقب ثم الاسم
-    .orderBy(desc(customers.createdAt), customers.lastName, customers.firstName)
+    // اللقب ثم الاسم ثم المرجع — ترتيب ثابت في الملف
+    .orderBy(customers.lastName, customers.firstName, contractItems.reference)
     .all();
 
-  // إحصائيات العقود: استعلام واحد لكل بنود الزبائن المطابقة (عقود
-  // غير محذوفة) ثم تجميع في الذاكرة — عدد العقود المميزة + Σ amount
-  // + Σ amount × nbrEcheance.
-  const statsByCustomer = new Map<
-    number,
-    { contractIds: Set<number>; monthlyTotal: number; totalAmount: number }
-  >();
-  if (matched.length > 0) {
-    const itemRows = db
-      .select({
-        customerId: contracts.customerId,
-        contractId: contractItems.contractId,
-        amount: contractItems.amount,
-        nbrEcheance: contractItems.nbrEcheance,
-      })
-      .from(contractItems)
-      .innerJoin(
-        contracts,
-        and(
-          eq(contractItems.contractId, contracts.id),
-          isNull(contracts.deletedAt)
-        )
-      )
-      .where(
-        and(
-          eq(contractItems.storeId, session.storeId),
-          isNull(contractItems.deletedAt),
-          inArray(
-            contracts.customerId,
-            matched.map((c) => c.id)
-          )
-        )
-      )
-      .all();
+  // CompteB/CLE = حساب الفئة المرتبطة بالبند إن وجدت — fallback حساب
+  // المحل للبنود المحفوظة بدون فئة (نفس توجيه الملف السابق).
+  const categoryIds = [
+    ...new Set(
+      matched
+        .map(({ item }) => item.categoryId)
+        .filter((id): id is number => id != null)
+    ),
+  ];
+  const categoryRows =
+    categoryIds.length > 0
+      ? db
+          .select()
+          .from(categories)
+          .where(inArray(categories.id, categoryIds))
+          .all()
+      : [];
+  const categoryById = new Map(categoryRows.map((c) => [c.id, c]));
 
-    for (const r of itemRows) {
-      let s = statsByCustomer.get(r.customerId);
-      if (!s) {
-        s = { contractIds: new Set(), monthlyTotal: 0, totalAmount: 0 };
-        statsByCustomer.set(r.customerId, s);
-      }
-      s.contractIds.add(r.contractId);
-      s.monthlyTotal += r.amount;
-      s.totalAmount += r.amount * r.nbrEcheance;
-    }
-  }
-
-  return matched.map((customer) => {
-    const s = statsByCustomer.get(customer.id);
+  return matched.map(({ item, customer }) => {
+    const category =
+      item.categoryId != null ? categoryById.get(item.categoryId) : undefined;
     return {
-      registrationDate: customer.createdAt,
-      lastName: customer.lastName,
-      firstName: customer.firstName,
-      ccp: customer.ccp,
-      ccpKey: customer.ccpKey,
-      phone: customer.phone,
-      address: customer.address,
-      contractsCount: s ? s.contractIds.size : 0,
-      monthlyTotal: s ? s.monthlyTotal : 0,
-      totalAmount: s ? s.totalAmount : 0,
+      customer: {
+        ccp: customer.ccp,
+        ccpKey: customer.ccpKey,
+        lastName: customer.lastName,
+        firstName: customer.firstName,
+      },
+      contractItem: {
+        amount: item.amount,
+        ddebut: item.ddebut,
+        dfin: item.dfin,
+        nbrEcheance: item.nbrEcheance,
+        jourPrel: item.jourPrel,
+        reference: item.reference,
+      },
+      store: category
+        ? { ccp: category.ccpAccount, ccpKey: category.ccpKey }
+        : { ccp: store.ccp, ccpKey: store.ccpKey },
     };
   });
 }
@@ -327,11 +322,11 @@ export async function exportNewCustomersFile(
   input: ExportNewCustomersInput,
   session: Session
 ): Promise<{ filePath: string; rowCount: number }> {
-  const rows = collectNewCustomers(input, session);
+  const rows = collectNewCustomersBalayageRows(input, session);
 
   if (rows.length === 0) {
     throw new BusinessRuleError(
-      "لا يوجد زبائن حديثو التسجيل خلال الفترة المحددة."
+      "لا يوجد زبائن بدأوا عقودهم خلال الشهر المحدد."
     );
   }
 
@@ -351,18 +346,18 @@ export async function exportNewCustomersFile(
   }
 
   console.log(
-    `[debits.service ${DEBITS_SERVICE_VERSION}] exportNewCustomers ${input.year}-${String(input.month).padStart(2, "0")} categoryId=${input.categoryId ?? "ALL"} → ${rows.length} زبون`
+    `[debits.service ${DEBITS_SERVICE_VERSION}] exportNewCustomers(BALAYAGE) ${input.year}-${String(input.month).padStart(2, "0")} categoryId=${input.categoryId ?? "ALL"} → ${rows.length} صف`
   );
 
-  // توليد الملف
-  const buffer = await exportNewCustomers({ rows, exportDate: new Date() });
+  // توليد الملف — نفس أعمدة ETAT BALAYAGE السابق
+  const buffer = await exportBalayage({ rows, exportDate: new Date() });
 
   // حفظ الملف (dialog للمستخدم يختار المسار)
   const result = await dialog.showSaveDialog({
-    title: "حفظ قائمة الزبائن الحديثو التسجيل",
+    title: "حفظ ETAT BALAYAGE",
     defaultPath: path.join(
       app.getPath("documents"),
-      `NOUVEAUX_CLIENTS_${input.month}_${input.year}${catSuffix}.xlsx`
+      `ETAT_BALAYAGE_${input.month}_${input.year}${catSuffix}.xlsx`
     ),
     filters: [{ name: "Excel", extensions: ["xlsx"] }],
   });
@@ -373,565 +368,8 @@ export async function exportNewCustomersFile(
 
   fs.writeFileSync(result.filePath, buffer);
   logger.info(
-    `[debits] تصدير الزبائن الحديثو التسجيل: ${result.filePath} (${rows.length} زبون)`
+    `[debits] تصدير ETAT BALAYAGE (الزبائن الجدد): ${result.filePath} (${rows.length} صف)`
   );
 
   return { filePath: result.filePath, rowCount: rows.length };
-}
-
-// ============================================================
-// importRetour — استيراد ملف RETOUR ومطابقة الأقساط
-// ============================================================
-// [تقسيم الاقتطاع] المطابقة بالكومبو الثلاثي (CCP + Amount + Month/Year)
-// لا تزال أساسها، لكن مع استهلاك واحد لواحد لأجزاء التقسيم:
-// أجزاء القسط الواحد تتطابق جميعها مع نفس سطر RETOUR (نفس CCP والمبلغ
-// والشهر)، فلو أبقينا سلوك "حدّث كل المطابقات" لأدى سطر RETOUR واحد
-// إلى اقتطاع الأجزاء الأربعة معًا. الآن: إذا كان أحد المطابقات جزء
-// تقسيم نستهلك جزءًا واحدًا فقط (الأدنى splitIndex أولًا)، وبقية
-// أسطر RETOUR المكررة تستهلك أجزاء متتالية.
-
-export async function importRetourFile(
-  input: ImportRetourInput,
-  session: Session
-) {
-  const db = getDb();
-
-  // قراءة الملف
-  if (!fs.existsSync(input.filePath)) {
-    throw new NotFoundError("ملف RETOUR غير موجود.");
-  }
-
-  const content = fs.readFileSync(input.filePath, "utf-8");
-  // الحد الأدنى 61 حرفًا: CCP (10) + Name (27) + Amount (14) + Date (10).
-  // هذا يسمح بمرور أسطر 81 و 83 (التي كان يرفضها parseRetourLine القديم)
-  // إلى المعالجة. Reference اختياري — يُقبَل من الموضع 71 حتى نهاية السطر.
-  const lines = content.split("\n").filter((l) => l.trim().length >= 61);
-
-  const result = {
-    matched: 0,
-    deducted: 0,
-    accountClosed: 0,
-    opposition: 0,
-    rejected: 0,
-    unmatched: 0,
-    parseErrors: 0,
-    // تفاصيل كل قسط مُحدَّث — تُعرض في نافذة ملخص الاستيراد
-    // (الزبائن المقتطع منهم + الحالات التي تحتاج متابعة).
-    customers: [] as Array<{
-      installmentId: number;
-      customerName: string;
-      customerCcp: string;
-      customerCcpKey: string;
-      amount: number;
-      dueDate: string;
-      reference: string;
-      status: "deducted" | "account_closed" | "opposition" | "rejected";
-      splitIndex?: number;
-      splitTotal?: number;
-      processedDate: string;
-    }>,
-  };
-
-  // نسخة احتياطية قبل الاستيراد
-  const { backupDatabase } = await import("../../lib/backup");
-  const dbPath = process.env.DB_PATH || "";
-  if (dbPath) {
-    backupDatabase(dbPath, "before-retour-import");
-  }
-
-  for (const line of lines) {
-    const parsed = parseRetourLine(line);
-    if (!parsed) {
-      result.parseErrors++;
-      continue;
-    }
-
-    // المطابقة بالكومبو الثلاثي: CCP + Amount + Month/Year
-    // (القسم 7.5 — اكتشاف حرج 2: مراجع RETOUR لا تطابق ETAT BALAYAGE،
-    // فلا تطابق بالمرجع. Reference في RETOUR يُخزَّن للمرجعية فقط).
-    const pendingInstallments = db
-      .select()
-      .from(installments)
-      .where(
-        and(
-          eq(installments.storeId, session.storeId),
-          eq(installments.customerCcpSnapshot, parsed.ccp),
-          eq(installments.amount, parsed.amount),
-          eq(installments.dueMonth, parsed.month),
-          eq(installments.dueYear, parsed.year),
-          eq(installments.status, "pending")
-        )
-      )
-      .all();
-
-    if (pendingInstallments.length === 0) {
-      result.unmatched++;
-      continue;
-    }
-
-    // [تقسيم الاقتطاع] استهلاك واحد لواحد لأجزاء التقسيم.
-    // إذا كان أحد المطابقات جزء تقسيم → نحدّث جزءًا واحدًا فقط لكل سطر
-    // (الأدنى splitIndex ثم الأدنى id)، فأسطر RETOUR المتكررة تستهلك
-    // الأجزاء تباعًا. المطابقات العادية (بلا تقسيم) تبقى على السلوك القديم.
-    const partMatches = pendingInstallments.filter(
-      (i) => i.splitParentId != null
-    );
-    const targets =
-      partMatches.length > 0
-        ? [
-            partMatches.sort(
-              (a, b) =>
-                (a.splitIndex ?? 0) - (b.splitIndex ?? 0) || a.id - b.id
-            )[0],
-          ]
-        : pendingInstallments;
-
-    // إذا تطابق عدة أقساط (نفس CCP + مبلغ + شهر):
-    // - إذا كلها نفس الحالة → حدّثها جميعًا
-    // - إذا حالات مختلفة → علّمها للمراجعة (نحدّث بالحالة الأكثر شيوعًا)
-    for (const inst of targets) {
-      db.update(installments)
-        .set({
-          status: parsed.status,
-          posteReference: parsed.reference,
-          processedAt: new Date().toISOString(),
-          processedDate: parsed.dateStr,
-          updatedAt: new Date().toISOString(),
-          version: inst.version + 1,
-        })
-        .where(eq(installments.id, inst.id))
-        .run();
-
-      logChange({
-        tx: db,
-        uuid: inst.uuid,
-        tableName: "installments",
-        operation: "update",
-        data: {
-          ...inst,
-          status: parsed.status,
-          posteReference: parsed.reference,
-          processedAt: new Date().toISOString(),
-        },
-        session,
-      });
-
-      result.matched++;
-      // بيانات القسط المُحدَّث للعرض التفصيلي في نافذة الملخص — من
-      // الـ snapshots المحفوظة على القسط (نفسها التي تعرضها القائمة).
-      result.customers.push({
-        installmentId: inst.id,
-        customerName: inst.customerNameSnapshot,
-        customerCcp: inst.customerCcpSnapshot,
-        customerCcpKey: inst.customerCcpKeySnapshot,
-        amount: inst.amount,
-        dueDate: inst.dueDate,
-        reference: inst.reference,
-        status: parsed.status,
-        splitIndex: inst.splitIndex ?? undefined,
-        splitTotal: inst.splitTotal ?? undefined,
-        processedDate: parsed.dateStr,
-      });
-      switch (parsed.status) {
-        case "deducted":
-          result.deducted++;
-          break;
-        case "account_closed":
-          result.accountClosed++;
-          break;
-        case "opposition":
-          result.opposition++;
-          break;
-        case "rejected":
-          result.rejected++;
-          break;
-      }
-    }
-  }
-
-  logger.info(
-    `[debits] استيراد RETOUR: matched=${result.matched}, unmatched=${result.unmatched}, errors=${result.parseErrors}`
-  );
-
-  return result;
-}
-
-// ============================================================
-// parseRetourLine — تحليل سطر RETOUR (متسامح مع أطوال 81/82/83)
-// ============================================================
-
-interface ParsedRetourLine {
-  ccp: string;
-  amount: number;
-  month: number;
-  year: number;
-  dateStr: string;
-  reference: string;
-  status: "deducted" | "account_closed" | "opposition" | "rejected";
-}
-
-// حرف الحالة في ملف RETOUR (الموضع 71 بالعدّ من الصفر)
-const RETOUR_STATUS_MAP: Record<string, ParsedRetourLine["status"]> = {
-  "0": "deducted",       // مقتطع
-  "1": "rejected",       // مرفوض بعد انتهاء فترة المسح
-  "2": "opposition",     // حساب في حالة معارضة
-  "5": "account_closed", // حساب مغلق
-};
-
-// ============================================================
-// parseRetourLine — تحليل سطر RETOUR بحسب الأعمدة الثابتة
-// ============================================================
-// البنية (بالعدّ من الصفر):
-//   [0:10]   CCP الزبون (10 أرقام)
-//   [10:37]  الاسم (27)
-//   [37:51]  المبلغ (14: 11 صحيح + نقطة + 2 عشري)
-//   [51:61]  تاريخ الاقتطاع dd/mm/yyyy (10)
-//   [61:71]  CCP المؤسسة (10) — غير مستخدم في المطابقة
-//   [71]     حالة الاقتطاع: 0 / 1 / 2 / 5
-//   [72:74]  عدد أيام المسح (2)
-//   [74:]    المرجع (حتى 20 حرفًا، متغيّر الطول)
-function parseRetourLine(rawLine: string): ParsedRetourLine | null {
-  const line = rawLine.replace(/\r$/, "");
-
-  // الحد الأدنى: حتى حرف الحالة ورقمي أيام المسح (74 حرفًا)
-  if (line.length < 74) return null;
-
-  const ccp = line.substring(0, 10).trim();
-  const amountStr = line.substring(37, 51).trim();
-  const dateStr = line.substring(51, 61).trim();
-  const statusChar = line.charAt(71);
-  const reference = line.substring(74).trim();
-
-  // CCP: 10 أرقام
-  if (!/^\d{10}$/.test(ccp)) return null;
-
-  // المبلغ
-  const amount = parseFloat(amountStr);
-  if (isNaN(amount)) return null;
-
-  // التاريخ dd/mm/yyyy
-  const dateParts = dateStr.split("/");
-  if (dateParts.length !== 3) return null;
-
-  const day = parseInt(dateParts[0], 10);
-  const month = parseInt(dateParts[1], 10);
-  const year = parseInt(dateParts[2], 10);
-
-  if (isNaN(day) || isNaN(month) || isNaN(year)) return null;
-  if (day < 1 || day > 31) return null;
-  if (month < 1 || month > 12) return null;
-
-  // الحالة: من الحرف في الموضع 71، وأي قيمة أخرى تُعدّ خطأ تحليل
-  const status = RETOUR_STATUS_MAP[statusChar];
-  if (!status) return null;
-
-  return { ccp, amount, month, year, dateStr, reference, status };
-}
-
-// ============================================================
-// updateInstallmentStatus — تحديث حالة قسط يدويًا
-// ============================================================
-
-export async function updateInstallmentStatus(
-  installmentId: number,
-  status: string,
-  session: Session
-): Promise<{ success: true }> {
-  const db = getDb();
-  const inst = db
-    .select()
-    .from(installments)
-    .where(
-      and(
-        eq(installments.id, installmentId),
-        eq(installments.storeId, session.storeId)
-      )
-    )
-    .limit(1)
-    .all()[0];
-
-  if (!inst) {
-    throw new NotFoundError("القسط غير موجود.");
-  }
-
-  // [تقسيم الاقتطاع] الأصل المقسّم لا يُعدَّل حالته يدويًا —
-  // المسار الصحيح: إلغاء التقسيم أولًا ثم التعديل.
-  if (inst.status === "split") {
-    throw new BusinessRuleError(
-      "القسط مقسّم — ألغِ التقسيم أولًا قبل تغيير حالته."
-    );
-  }
-
-  db.update(installments)
-    .set({
-      status: status as any,
-      updatedAt: new Date().toISOString(),
-      version: inst.version + 1,
-    })
-    .where(eq(installments.id, installmentId))
-    .run();
-
-  logChange({
-    tx: db,
-    uuid: inst.uuid,
-    tableName: "installments",
-    operation: "update",
-    data: { ...inst, status },
-    session,
-  });
-
-  return { success: true };
-}
-
-// ============================================================
-// splitInstallment — تقسيم قسط إلى أجزاء متساوية
-// ============================================================
-// مثال: قسط 8000 مع parts=4 → 4 أقساط × 2000:
-//  - كل الأجزاء في نفس الشهر/السنة/اليوم (jourPrel) — تظهر كلها
-//    كسطور مستقلة في نفس ملف ETAT BALAYAGE.
-//  - كل جزء بمرجع ملوّن: FP2612001-1، FP2612001-2...
-//  - المبلغ الأصلي يُقسم على السنتيم؛ أي كسور تُرصّ في الجزء الأخير
-//    (8000/3 = 2666.66 ×2 ثم 2666.68 الأخير — المجموع 8000 بالضبط).
-//  - الأصل لا يُحذف: حالته تصبح "split" فيختفي من الشاشة والتصدير
-//    والمطابقة (أيها يصرف pending فقط)، ويُستعاد كاملًا عند الإلغاء.
-//  - التقسيم للأقساط pending فقط، ولا تقسيم لجزء مقسّم مسبقًا.
-
-export async function splitInstallment(
-  input: SplitInstallmentInput,
-  session: Session
-): Promise<{ success: true; parts: number; partAmount: number }> {
-  const db = getDb();
-  const parent = db
-    .select()
-    .from(installments)
-    .where(
-      and(
-        eq(installments.id, input.installmentId),
-        eq(installments.storeId, session.storeId)
-      )
-    )
-    .limit(1)
-    .all()[0];
-
-  if (!parent) {
-    throw new NotFoundError("القسط غير موجود.");
-  }
-
-  // الأقساط المعلقة فقط — لم تُرسل للبنك بعد
-  if (parent.status !== "pending") {
-    throw new BusinessRuleError(
-      "لا يمكن تقسيم القسط — التقسيم متاح للأقساط المعلقة فقط."
-    );
-  }
-
-  // لا تقسيم لجزء مقسّم مسبقًا (تفادي سلاسل التقسيم المتداخلة)
-  if (parent.splitParentId != null) {
-    throw new BusinessRuleError(
-      "هذا القسط جزء من تقسيم — لا يمكن تقسيمه مرة أخرى."
-    );
-  }
-
-  // مبلغ يجب أن يسمح بأجزاء ≥ 0.01
-  const totalCentimes = Math.round(parent.amount * 100);
-  if (totalCentimes < input.parts) {
-    throw new BusinessRuleError(
-      "المبلغ صغير جدًا — لا يمكن تقسيمه على هذا العدد من الأجزاء."
-    );
-  }
-
-  const baseCentimes = Math.floor(totalCentimes / input.parts);
-  const lastCentimes = totalCentimes - baseCentimes * (input.parts - 1);
-  const now = new Date().toISOString();
-
-  // عملية ذرّية: إدخال الأجزاء + تعليم الأصل معًا
-  db.transaction((tx) => {
-    for (let i = 1; i <= input.parts; i++) {
-      const partAmount =
-        (i === input.parts ? lastCentimes : baseCentimes) / 100;
-      const uuid = generateUuid();
-      const created = tx
-        .insert(installments)
-        .values({
-          uuid,
-          storeId: parent.storeId,
-          contractItemId: parent.contractItemId,
-          contractId: parent.contractId,
-          customerId: parent.customerId,
-          customerNameSnapshot: parent.customerNameSnapshot,
-          customerCcpSnapshot: parent.customerCcpSnapshot,
-          customerCcpKeySnapshot: parent.customerCcpKeySnapshot,
-          reference: `${parent.reference}-${i}`,
-          amount: partAmount,
-          jourPrel: parent.jourPrel,
-          dueDate: parent.dueDate,
-          dueMonth: parent.dueMonth,
-          dueYear: parent.dueYear,
-          sortOrder: parent.sortOrder,
-          status: "pending",
-          deviceId: session.deviceId ?? parent.deviceId,
-          splitParentId: parent.id,
-          splitIndex: i,
-          splitTotal: input.parts,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .returning().get();
-
-      logChange({
-        tx,
-        uuid,
-        tableName: "installments",
-        operation: "insert",
-        data: created,
-        session,
-      });
-    }
-
-    // الأصل: حالة "split" — يختفي من الشاشة/التصدير/المطابقة، ويحتفظ
-    // بمبلغه الأصلي كسجل مرجعي يُستعاد عند إلغاء التقسيم.
-    const updated = tx
-      .update(installments)
-      .set({
-        status: "split",
-        updatedAt: now,
-        version: parent.version + 1,
-      })
-      .where(eq(installments.id, parent.id))
-      .returning().get();
-
-    logChange({
-      tx,
-      uuid: parent.uuid,
-      tableName: "installments",
-      operation: "update",
-      data: updated,
-      session,
-    });
-  });
-
-  logger.info(
-    `[debits] تقسيم قسط #${parent.id} (${parent.amount}) إلى ${input.parts} أجزاء`
-  );
-
-  return {
-    success: true,
-    parts: input.parts,
-    partAmount: baseCentimes / 100,
-  };
-}
-
-// ============================================================
-// unsplitInstallment — إلغاء تقسيم واستعادة الأصل
-// ============================================================
-// يُستدعى بمعرّف الأصل أو بمعرّف أي جزء. الشروط:
-//  - كل الأجزاء ما تزال pending (لم يُقتطع أي جزء بعد) — وإلا نرفض،
-//    لأن حذف جزء مقتطع يمس التسوية مع البريد.
-//  - حذف الأجزاء حذفًا فعليًا (سجلات مركّبة حديثًا) + استعادة الأصل
-//    إلى "pending". كل ذلك ذريًا مع تسجيل change_log.
-
-export async function unsplitInstallment(
-  input: UnsplitInstallmentInput,
-  session: Session
-): Promise<{ success: true; restoredAmount: number }> {
-  const db = getDb();
-  const inst = db
-    .select()
-    .from(installments)
-    .where(
-      and(
-        eq(installments.id, input.installmentId),
-        eq(installments.storeId, session.storeId)
-      )
-    )
-    .limit(1)
-    .all()[0];
-
-  if (!inst) {
-    throw new NotFoundError("القسط غير موجود.");
-  }
-
-  // تحديد الأصل: إمّا هو نفسه (status="split") أو عبر splitParentId لأي جزء
-  const parentId = inst.status === "split" ? inst.id : inst.splitParentId;
-  if (parentId == null) {
-    throw new BusinessRuleError("هذا القسط غير مقسّم أصلًا.");
-  }
-
-  const parent = db
-    .select()
-    .from(installments)
-    .where(and(eq(installments.id, parentId), eq(installments.storeId, session.storeId)))
-    .limit(1)
-    .all()[0];
-
-  if (!parent || parent.status !== "split") {
-    throw new NotFoundError("القسط الأصلي المقسّم غير موجود.");
-  }
-
-  const parts = db
-    .select()
-    .from(installments)
-    .where(eq(installments.splitParentId, parent.id))
-    .all();
-
-  if (parts.length === 0) {
-    throw new BusinessRuleError("لا توجد أجزاء محفوظة لهذا التقسيم.");
-  }
-
-  const processed = parts.filter((p) => p.status !== "pending");
-  if (processed.length > 0) {
-    throw new BusinessRuleError(
-      "لا يمكن إلغاء التقسيم — بعض الأجزاء عولجت (اقتطاع/رفض). عالجها يدويًا."
-    );
-  }
-
-  const now = new Date().toISOString();
-
-  db.transaction((tx) => {
-    // حذف الأجزاء (مع تسجيلها في change_log قبل الحذف)
-    for (const part of parts) {
-      logChange({
-        tx,
-        uuid: part.uuid,
-        tableName: "installments",
-        operation: "delete",
-        data: part,
-        session,
-      });
-    }
-    tx
-      .delete(installments)
-      .where(
-        inArray(
-          installments.id,
-          parts.map((p) => p.id)
-        )
-      )
-      .run();
-
-    // استعادة الأصل
-    const restored = tx
-      .update(installments)
-      .set({
-        status: "pending",
-        updatedAt: now,
-        version: parent.version + 1,
-      })
-      .where(eq(installments.id, parent.id))
-      .returning().get();
-
-    logChange({
-      tx,
-      uuid: parent.uuid,
-      tableName: "installments",
-      operation: "update",
-      data: restored,
-      session,
-    });
-  });
-
-  logger.info(
-    `[debits] إلغاء تقسيم قسط #${parent.id} — استعادة ${parent.amount} وحذف ${parts.length} أجزاء`
-  );
-
-  return { success: true, restoredAmount: parent.amount };
 }
