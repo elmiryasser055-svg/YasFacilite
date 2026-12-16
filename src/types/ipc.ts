@@ -50,6 +50,8 @@ export const IPC_CHANNELS = {
   CONTRACTS_GET: "contracts:get",
   CONTRACT_ITEMS_GET_BY_CONTRACT: "contractItems:getByContract",
   CONTRACT_ITEMS_DELETE: "contractItems:delete",
+  // حذف عقد كامل (بنوده وأقساطه معه) — زر «حذف العقد» في صفحة العقود
+  CONTRACTS_DELETE: "contracts:delete",
   // دفعات (أقساط) عقد — قسم «دفعات العقد» في صفحة العقود
   CONTRACTS_GET_INSTALLMENTS: "contracts:getInstallments",
 
@@ -182,6 +184,13 @@ export interface SearchCustomersInput {
 }
 export interface ByIdInput {
   id: number;
+}
+
+// customers:delete — deleteContracts يأتي من نافذة الحذف
+// («هل تريد حذف عقوده أيضًا؟») — الافتراضي false = حذف الزبون وحده.
+export interface DeleteCustomerInput {
+  id: number;
+  deleteContracts?: boolean;
 }
 
 // --- products ---
@@ -438,6 +447,20 @@ export interface ChangePasswordInput {
 }
 export interface SuccessResult {
   success: true;
+}
+// contracts:delete — إحصائيات ما حُذف لعرضها في رسالة النجاح
+// (حذف ناعم: العقد + بنوده + أقساطه تختفي من القوائم والتقارير).
+export interface DeleteContractResult {
+  success: true;
+  itemsDeleted: number;
+  installmentsDeleted: number;
+}
+// customers:delete — نفس الإحصائيات + عدد العقود (0 عند الإبقاء عليها)
+export interface DeleteCustomerResult {
+  success: true;
+  contractsDeleted: number;
+  itemsDeleted: number;
+  installmentsDeleted: number;
 }
 export interface RestoreBackupResult {
   success: true;
@@ -804,7 +827,7 @@ export interface SyncImportSummary {
   updated: Record<string, number>;  // محدث لكل جدول
   skippedOlder: number;             // الوارد أقدم من المحلي — تجاهل
   skippedSelf: number;              // صفوف صدى من هذا الجهاز نفسه
-  keptLocalStatus: number;          // حماية حالة القسط المحسوم
+  keptLocalStatus: number;          // حماية حالة القسط المحسومة
   errors: { table: string; uuid: string; message: string }[];
   errorCount: number;
   storeRealigned: boolean;
@@ -835,7 +858,7 @@ export interface IpcContract {
 
   "customers:create": { input: CreateCustomerInput; output: Customer };
   "customers:update": { input: UpdateCustomerInput; output: Customer };
-  "customers:delete": { input: ByIdInput; output: SuccessResult };
+  "customers:delete": { input: DeleteCustomerInput; output: DeleteCustomerResult };
   "customers:search": {
     input: SearchCustomersInput;
     output: Paginated<Customer>;
@@ -856,6 +879,8 @@ export interface IpcContract {
   "contracts:get": { input: ByIdInput; output: Contract };
   "contractItems:getByContract": { input: ByIdInput; output: ContractItem[] };
   "contractItems:delete": { input: ByIdInput; output: SuccessResult };
+  // حذف عقد كامل — العقد + بنوده + أقساطه (زر «حذف العقد» في صفحة العقود)
+  "contracts:delete": { input: ByIdInput; output: DeleteContractResult };
   // دفعات (أقساط) عقد — كل أقساط بنود العقد (الأصل المقسّم مستبعد)
   "contracts:getInstallments": { input: ByIdInput; output: Installment[] };
 
