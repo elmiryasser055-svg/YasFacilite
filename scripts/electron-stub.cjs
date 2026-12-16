@@ -1,8 +1,11 @@
 // scripts/electron-stub.cjs
 // غلاف اختبار فقط: بعض خدمات الباك-إند (debits.service) تستورد electron
 // (app/dialog لحوار الحفظ). تحت node عادي حزمة electron بلا ثنائي مثبّت
-// ترمي "Electron failed to install correctly" عند الاستيراد. الاختبارات
-// لا تستدعي حوار الحفظ — يكفي stub شكلي يرضي الاستيراد.
+// ترمي "Electron failed to install correctly" عند الاستيراد.
+//
+// showSaveDialog يُرجع { canceled: true } — يسمح للاختبار بالمرور عبر
+// exportNewCustomersFile كاملًا حتى نقطة إلغاء الحوار (مسار BusinessRuleError
+// «تم إلغاء التصدير.») دون فتح نافذة حقيقية.
 //
 // الاستخدام:
 //   NODE_OPTIONS="--require scripts/bcrypt-stub.cjs --require scripts/electron-stub.cjs" \
@@ -12,7 +15,9 @@ const Module = require("module");
 
 const electronStub = {
   app: { getPath: () => "/tmp", isReady: () => true, name: "YasFacilite" },
-  dialog: {},
+  dialog: {
+    showSaveDialog: async () => ({ canceled: true, filePath: undefined }),
+  },
   ipcMain: { handle: () => {}, on: () => {} },
 };
 
