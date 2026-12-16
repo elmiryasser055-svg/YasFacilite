@@ -31,8 +31,11 @@ export const getMonthlyDebitsSchema = z.object({
   pageSize: z.number().int().min(1).max(200).default(50),
 });
 
-// --- تصدير ETAT BALAYAGE ---
-export const exportBalayageSchema = z.object({
+// --- تصدير الزبائن الحديثو التسجيل (كان ETAT BALAYAGE سابقًا) ---
+// الشهر/السنة = فترة التسجيل المطلوبة (createdAt داخل الشهر) — وليس شهر
+// استحقاق الأقساط. الفئة اختيارية: تقصّ القائمة على الزبائن الذين لديهم
+// بند غير محذوف في تلك الفئة.
+export const exportNewCustomersSchema = z.object({
   month: z.number().int().min(1).max(12),
   year: z.number().int().min(2020).max(2099),
   categoryId: z.number().int().positive().optional(),
@@ -75,7 +78,7 @@ export const unsplitInstallmentSchema = z.object({
 });
 
 export type GetMonthlyDebitsInput = z.infer<typeof getMonthlyDebitsSchema>;
-export type ExportBalayageInput = z.infer<typeof exportBalayageSchema>;
+export type ExportNewCustomersInput = z.infer<typeof exportNewCustomersSchema>;
 export type ImportRetourInput = z.infer<typeof importRetourSchema>;
 export type SplitInstallmentInput = z.infer<typeof splitInstallmentSchema>;
-export type UnsplitInstallmentInput = z.infer<typeof unsplitInstallmentSchema>;
+export type UnsplitInstallmentInput = z.infer<typeof unsplitInstallmentSchema>

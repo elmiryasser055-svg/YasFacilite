@@ -1,112 +1,105 @@
 // backend/lib/excelExport.ts
-// YasFacilite — تصدير ETAT BALAYAGE بصيغة xlsx.
-// مطابق لـ FileAnalysis.md قسم 1.6 (تنفيذ exceljs).
+// YasFacilite — تصدير xlsx.
+// 1) exportNewCustomers — قائمة الزبائن الحديثو التسجيل (شهر/سنة التسجيل).
+//    كانت سابقًا ETAT BALAYAGE (ملف بنكي) — استُبدلت بطلب المستخدم.
 
 import ExcelJS from "exceljs";
-import { toDisplay } from "./dateUtils";
-import type { ContractItem, Customer, Store } from "../../db/schema";
+import type { Customer } from "../../db/schema";
 
 // ============================================================
 // أنواع
 // ============================================================
 
-export interface BalayageRow {
-  customer: Pick<Customer, "ccp" | "ccpKey" | "lastName" | "firstName">;
-  contractItem: Pick<
-    ContractItem,
-    | "amount"
-    | "ddebut"
-    | "dfin"
-    | "nbrEcheance"
-    | "jourPrel"
-    | "reference"
-  >;
-  store: Pick<Store, "ccp" | "ccpKey">;
+export interface NewCustomerRow {
+  // ISO createdAt للزبون — يُكتب كتاريخ بتنسيق dd/mm/yyyy
+  registrationDate: string;
+  lastName: string;
+  firstName: string;
+  ccp: string;
+  ccpKey: string;
+  phone: string | null;
+  address: string | null;
+  // من عقود الزبون غير المحذوفة:
+  contractsCount: number; // عدد العقود
+  monthlyTotal: number; // مجموع الأقساط الشهرية (Σ amount)
+  totalAmount: number; // إجمالي المبلغ المقطوع على الدفعات (Σ amount × nbrEcheance)
 }
 
-export interface BalayageExportParams {
-  rows: BalayageRow[];
-  exportDate: Date; // وقت التصدير (Date Creation)
+export interface NewCustomersExportParams {
+  rows: NewCustomerRow[];
+  exportDate: Date; // وقت التصدير
 }
 
 // ============================================================
-// تصدير ETAT BALAYAGE
+// تصدير الزبائن الحديثو التسجيل
 // ============================================================
 
-// يولّد ملف xlsx بنفس تنسيق العيّنة (14 عمود، ورقة Feuil1).
-export async function exportBalayage(
-  params: BalayageExportParams
+// يولّد ملف xlsx بقائمة الزبائن المسجّلين خلال الفترة المطلوبة
+// (10 أعمدة، ورقة «Nouveaux clients»).
+export async function exportNewCustomers(
+  params: NewCustomersExportParams
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "YasFacilite";
   wb.created = params.exportDate;
 
-  const ws = wb.addWorksheet("Feuil1");
+  const ws = wb.addWorksheet("Nouveaux clients");
 
-  // الترويسة (14 عمود — مطابق للعيّنة)
+  // الترويسة (10 أعمدة)
   ws.addRow([
-    "CompteA",
-    "CLE",
+    "Date inscription",
     "NOM",
     "PRENOM",
-    "MontantVo",
-    "CompteB",
+    "CCP",
     "CLE",
-    "DDebut",
-    "DFin",
-    "Date Creation",
-    "Mois Traite",
-    "Nbr echeance",
-    "Jour Prel",
-    "Reference",
+    "Téléphone",
+    "Adresse",
+    "Nombre de contrats",
+    "Mensualité totale",
+    "Montant total",
   ]);
+
+  // صف الترويسة بخلفية ملونة وخط أبيض — تمييز واضح للقائمة
+  ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  ws.getRow(1).fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF4472C4" },
+  };
 
   // البيانات
   for (const row of params.rows) {
-    const { customer, contractItem, store } = row;
-    const ddebutDate = new Date(contractItem.ddebut);
-
     ws.addRow([
-      customer.ccp, // CompteA (text, 10 digits)
-      customer.ccpKey, // CLE (customer key)
-      customer.lastName, // NOM
-      customer.firstName, // PRENOM
-      contractItem.amount, // MontantVo (number)
-      store.ccp, // CompteB (store CCP)
-      store.ccpKey, // CLE (store key)
-      ddebutDate, // DDebut (datetime)
-      contractItem.dfin, // DFin (string dd/mm/yyyy)
-      params.exportDate, // Date Creation (datetime)
-      0, // Mois Traite (always 0 at export)
-      contractItem.nbrEcheance, // Nbr echeance
-      contractItem.jourPrel, // Jour Prel (10 or 30)
-      contractItem.reference, // Reference (FP format)
+      new Date(row.registrationDate), // Date inscription (datetime)
+      row.lastName, // NOM
+      row.firstName, // PRENOM
+      row.ccp, // CCP (text, 10 digits)
+      row.ccpKey, // CLE
+      row.phone ?? "", // Téléphone
+      row.address ?? "", // Adresse
+      row.contractsCount, // Nombre de contrats (number)
+      row.monthlyTotal, // Mensualité totale (number)
+      row.totalAmount, // Montant total (number)
     ]);
   }
 
   // تنسيق: CCP كـ text (للحفاظ على الأصفار البادئة)
-  ws.getColumn(1).numFmt = "@"; // CompteA
-  ws.getColumn(6).numFmt = "@"; // CompteB
+  ws.getColumn(4).numFmt = "@"; // CCP
 
-  // تنسيق: التواريخ بصيغة dd/mm/yyyy
-  ws.getColumn(8).numFmt = "dd/mm/yyyy"; // DDebut
-  ws.getColumn(10).numFmt = "dd/mm/yyyy"; // Date Creation
+  // تنسيق: تاريخ التسجيل بصيغة dd/mm/yyyy
+  ws.getColumn(1).numFmt = "dd/mm/yyyy"; // Date inscription
 
   // عرض الأعمدة
-  ws.getColumn(1).width = 12; // CompteA
-  ws.getColumn(2).width = 5; // CLE
-  ws.getColumn(3).width = 20; // NOM
-  ws.getColumn(4).width = 20; // PRENOM
-  ws.getColumn(5).width = 12; // MontantVo
-  ws.getColumn(6).width = 12; // CompteB
-  ws.getColumn(7).width = 5; // CLE
-  ws.getColumn(8).width = 12; // DDebut
-  ws.getColumn(9).width = 12; // DFin
-  ws.getColumn(10).width = 14; // Date Creation
-  ws.getColumn(11).width = 12; // Mois Traite
-  ws.getColumn(12).width = 14; // Nbr echeance
-  ws.getColumn(13).width = 10; // Jour Prel
-  ws.getColumn(14).width = 16; // Reference
+  ws.getColumn(1).width = 14; // Date inscription
+  ws.getColumn(2).width = 20; // NOM
+  ws.getColumn(3).width = 20; // PRENOM
+  ws.getColumn(4).width = 12; // CCP
+  ws.getColumn(5).width = 5; // CLE
+  ws.getColumn(6).width = 14; // Téléphone
+  ws.getColumn(7).width = 26; // Adresse
+  ws.getColumn(8).width = 16; // Nombre de contrats
+  ws.getColumn(9).width = 16; // Mensualité totale
+  ws.getColumn(10).width = 14; // Montant total
 
   // تجميد الترويسة
   ws.views = [{ state: "frozen", ySplit: 1 }];
@@ -145,4 +138,3 @@ export async function exportGenericTable(
   const buffer = await wb.xlsx.writeBuffer();
   return Buffer.from(buffer);
 }
-

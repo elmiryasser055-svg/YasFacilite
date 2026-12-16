@@ -5,7 +5,7 @@ import { requireAuth } from "../../middleware/ipcAuthGuard";
 import { requirePermission } from "../../middleware/ipcAuthorize";
 import {
   getMonthlyDebitsSchema,
-  exportBalayageSchema,
+  exportNewCustomersSchema,
   importRetourSchema,
   updateInstallmentStatusSchema,
   splitInstallmentSchema,
@@ -20,11 +20,12 @@ export const getMonthlyController = requireAuth(async (input, session) =>
   )(input)
 );
 
-// تصدير BALAYAGE — debits.exportBalayage
+// تصدير الزبائن الحديثو التسجيل — debits.exportBalayage (قناة IPC
+// باسمها القديم للحفاظ على قائمة القنوات المسموحة دون تغيير)
 export const exportBalayageController = requireAuth(
   requirePermission("debits.exportBalayage", async (input, session) =>
-    withValidation(exportBalayageSchema, (validInput) =>
-      debitsService.exportBalayageFile(validInput, session)
+    withValidation(exportNewCustomersSchema, (validInput) =>
+      debitsService.exportNewCustomersFile(validInput, session)
     )(input)
   )
 );

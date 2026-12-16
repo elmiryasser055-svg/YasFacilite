@@ -10,7 +10,8 @@ export function registerDebitsIpcHandlers() {
     withErrorHandling("debits:getMonthly", controller.getMonthlyController)(input)
   );
 
-  // تصدير ETAT BALAYAGE
+  // تصدير الزبائن الحديثو التسجيل (كان ETAT BALAYAGE — القناة باسمها
+  // القديم للحفاظ على قائمة القنوات المسموحة دون تغيير)
   ipcMain.handle("debits:exportBalayage", (_e, input) =>
     withErrorHandling("debits:exportBalayage", controller.exportBalayageController)(input)
   );
