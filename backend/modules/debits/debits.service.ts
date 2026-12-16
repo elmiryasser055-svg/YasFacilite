@@ -9,6 +9,7 @@ import {
   or,
   sum,
   sql,
+  desc,
   type SQL,
 } from "drizzle-orm";
 import fs from "node:fs";
@@ -20,17 +21,19 @@ import {
   contractItems,
   categories,
   customers,
-  stores,
   contracts,
 } from "../../../db/schema";
-import { exportBalayage } from "../../lib/excelExport";
+import {
+  exportNewCustomers,
+  type NewCustomerRow,
+} from "../../lib/excelExport";
 import { logChange, generateUuid } from "../../lib/sync";
 import { NotFoundError, BusinessRuleError } from "../../middleware/errors";
 import { logger } from "../../lib/logger";
 import type { Session } from "../../lib/auth";
 import type {
   GetMonthlyDebitsInput,
-  ExportBalayageInput,
+  ExportNewCustomersInput,
   ImportRetourInput,
   SplitInstallmentInput,
   UnsplitInstallmentInput,
@@ -189,188 +192,177 @@ export async function getMonthlyDebits(
 }
 
 // ============================================================
-// exportBalayage — تصدير ETAT BALAYAGE بصيغة xlsx
+// exportNewCustomers — تصدير الزبائن الحديثو التسجيل بصيغة xlsx
 // ============================================================
-// [تقسيم الاقتطاع] المبلغ والمرجع يُقرآن الآن من سجل القسط نفسه
-// (installments.amount / installments.reference) بدل contract_items:
-//  - للقسط العادي: القيمتان متطابقتان مع البند (denormalized عند الإنشاء
-//    والبند لا يُعدَّل في v1) — لا تغيير في المخرجات.
-//  - لأجزاء التقسيم: كل جزء يُصدَّر بسطر مستقل بمبلغه (2000) ومرجعه
-//    الملوّن (FP...-1، FP...-2...) — وهذا هو جوهر الميزة.
-// الأصل المقسّم (status="split") مستبعد تلقائيًا بفلتر status="pending".
+// [تغيير كامل — كان ETAT BALAYAGE] الزر الذي كان يصدّر ملف البنك
+// (أقساط الشهر المستحقة لـ Algérie Poste) يصدّر الآن قائمة الزبائن
+// المسجّلين خلال الشهر/السنة المختارين — بطلب المستخدم.
+//  - الفترة = الشهر/السنة المُرسلان من الواجهة (افتراضيًا الشهر الحالي
+//    = «حديثو التسجيل» فعليًا) — الفلترة على customers.createdAt.
+//  - الفئة اختيارية: تقصّ القائمة على الزبائن الذين لديهم بند غير
+//    محذوف في تلك الفئة (عبر contracts → contract_items).
+//  - لكل زبون: تاريخ التسجيل + الاسم واللقب + CCP/CLE + الهاتف +
+//    العنوان + عدد عقوده غير المحذوفة + مجموع أقساطه الشهرية
+//    (Σ amount) + إجمالي مبلغ عقوده (Σ amount × nbrEcheance).
+//  - الترتيب: الأحدث تسجيلًا أولًا ثم اللقب ثم الاسم.
+//  - الزبون المحذوف ناعمًا (deletedAt) مستبعد دائمًا.
 
-export async function exportBalayageFile(
-  input: ExportBalayageInput,
+// جمع الزبائن الحديثو التسجيل + إحصائيات عقودهم — مفصولة عن حوار
+// الحفظ (dialog) لتُختبر في سكربتات الاختبار خارج Electron.
+export function collectNewCustomers(
+  input: ExportNewCustomersInput,
   session: Session
-): Promise<{ filePath: string; rowCount: number }> {
+): NewCustomerRow[] {
   const db = getDb();
 
-  // قراءة المحل (لـ CompteB + CLE في كل صف — ثابت لكل صفوف المحل)
-  const store = db
-    .select()
-    .from(stores)
-    .where(eq(stores.id, session.storeId))
-    .limit(1)
-    .all()[0];
+  const conditions: SQL[] = [
+    eq(customers.storeId, session.storeId),
+    isNull(customers.deletedAt),
+    // حديثو التسجيل = createdAt داخل الشهر/السنة المطلوبين.
+    // createdAt مخزّن ISO ("YYYY-MM-DD..." مع T أو فراغ) — strftime
+    // يقرأه مباشرة، نفس أسلوب reports.service.ts.
+    sql`strftime('%Y-%m', ${customers.createdAt}) = ${`${input.year}-${String(input.month).padStart(2, "0")}`}`,
+  ];
 
-  if (!store) {
-    throw new NotFoundError("المحل غير موجود.");
+  // الفئة الاختيارية: معرّفات الزبائن الذين لديهم بند غير محذوف في
+  // تلك الفئة (البند عبر عقده). لا بنود في الفئة → قائمة فارغة فورًا.
+  if (input.categoryId != null) {
+    const idsInCategory = db
+      .select({ customerId: contracts.customerId })
+      .from(contractItems)
+      .innerJoin(
+        contracts,
+        and(
+          eq(contractItems.contractId, contracts.id),
+          eq(contracts.storeId, session.storeId),
+          isNull(contracts.deletedAt)
+        )
+      )
+      .where(
+        and(
+          eq(contractItems.storeId, session.storeId),
+          eq(contractItems.categoryId, input.categoryId),
+          isNull(contractItems.deletedAt)
+        )
+      )
+      .all()
+      .map((r) => r.customerId);
+    if (idsInCategory.length === 0) return [];
+    conditions.push(inArray(customers.id, idsInCategory));
   }
 
-  // 🔧 إصلاح حرج #1: مصدر البيانات = installments المفلترة بـ dueMonth/dueYear.
-  //
-  // قبل الإصلاح: كان الفلتر على contract_items بـ strftime('%m'/'%Y', ddebut)،
-  // أي "كل البنود التي بدأت في هذا الشهر". هذا يجعل BALAYAGE للشهر N يحوي
-  // فقط العقود الجديدة في الشهر N، ويفقد كل الأقساط المستحقة لعقود سابقة
-  // (الشهر الثاني والثالث... لكل عقد). الدورة الشهرية تنكسر بعد الشهر الأول.
-  //
-  // بعد الإصلاح: الفلتر على installments بـ dueMonth + dueYear + الفئة
-  // (اختياري — عبر contract_items.categoryId) + status = "pending" —
-  // أي "كل الأقساط المستحقة هذا الشهر ولم تُعالج بعد".
-  // هذا ما يُرسل فعلاً لـ Algérie Poste كل شهر.
-  //
-  // JOIN واحد مع contract_items (لبيانات البند: ddebut, dfin, nbrEcheance)
-  // ومع customers (لـ NOM/PRENOM المنفصلين — snapshots في installments تدمج
-  // الاسم واللقب في حقل واحد فلا تكفي للأعمدة المنفصلة). يحل أيضًا مشكلة
-  // N+1 queries في التنفيذ القديم.
-  //
-  // ملاحظة حول status = "pending": نُصدِّر فقط الأقساط التي لم تُعالج بعد.
-  // الأقساط المقتطعة (deducted) أو المدفوعة يدويًا (manual_paid) استُخرجت
-  // بالفعل من RETOUR سابق أو دُفعت نقدًا، فلا تُعاد لـ Algérie Poste.
-  // المرفوضة (rejected/opposition/account_closed) تُعالج في شاشة المرفوضين
-  // (P1 #15) ولا تُعاد في BALAYAGE في v1.0.
   const matched = db
-    .select({
-      installment: installments,
-      item: contractItems,
-      customer: customers,
-    })
-    .from(installments)
-    .innerJoin(
-      contractItems,
-      and(
-        eq(installments.contractItemId, contractItems.id),
-        eq(contractItems.storeId, session.storeId),
-        isNull(contractItems.deletedAt)
-      )
-    )
-    .innerJoin(
-      customers,
-      and(
-        eq(installments.customerId, customers.id),
-        eq(customers.storeId, session.storeId),
-        isNull(customers.deletedAt)
-      )
-    )
-    .where(
-      and(
-        eq(installments.storeId, session.storeId),
-        eq(installments.dueMonth, input.month),
-        eq(installments.dueYear, input.year),
-        eq(installments.status, "pending"),
-        // فلتر الفئة اختياري — عبر البند المرتبط بالقسط
-        ...(input.categoryId != null
-          ? [eq(contractItems.categoryId, input.categoryId)]
-          : [])
-      )
-    )
-    // أجزاء التقسيم تظهر متجاورة وبترتيبها الملوّن في ملف BALAYAGE
-    .orderBy(installments.customerNameSnapshot, installments.reference)
+    .select()
+    .from(customers)
+    .where(and(...conditions))
+    // الأحدث تسجيلًا أولًا ثم اللقب ثم الاسم
+    .orderBy(desc(customers.createdAt), customers.lastName, customers.firstName)
     .all();
 
-  if (matched.length === 0) {
+  // إحصائيات العقود: استعلام واحد لكل بنود الزبائن المطابقة (عقود
+  // غير محذوفة) ثم تجميع في الذاكرة — عدد العقود المميزة + Σ amount
+  // + Σ amount × nbrEcheance.
+  const statsByCustomer = new Map<
+    number,
+    { contractIds: Set<number>; monthlyTotal: number; totalAmount: number }
+  >();
+  if (matched.length > 0) {
+    const itemRows = db
+      .select({
+        customerId: contracts.customerId,
+        contractId: contractItems.contractId,
+        amount: contractItems.amount,
+        nbrEcheance: contractItems.nbrEcheance,
+      })
+      .from(contractItems)
+      .innerJoin(
+        contracts,
+        and(
+          eq(contractItems.contractId, contracts.id),
+          isNull(contracts.deletedAt)
+        )
+      )
+      .where(
+        and(
+          eq(contractItems.storeId, session.storeId),
+          isNull(contractItems.deletedAt),
+          inArray(
+            contracts.customerId,
+            matched.map((c) => c.id)
+          )
+        )
+      )
+      .all();
+
+    for (const r of itemRows) {
+      let s = statsByCustomer.get(r.customerId);
+      if (!s) {
+        s = { contractIds: new Set(), monthlyTotal: 0, totalAmount: 0 };
+        statsByCustomer.set(r.customerId, s);
+      }
+      s.contractIds.add(r.contractId);
+      s.monthlyTotal += r.amount;
+      s.totalAmount += r.amount * r.nbrEcheance;
+    }
+  }
+
+  return matched.map((customer) => {
+    const s = statsByCustomer.get(customer.id);
+    return {
+      registrationDate: customer.createdAt,
+      lastName: customer.lastName,
+      firstName: customer.firstName,
+      ccp: customer.ccp,
+      ccpKey: customer.ccpKey,
+      phone: customer.phone,
+      address: customer.address,
+      contractsCount: s ? s.contractIds.size : 0,
+      monthlyTotal: s ? s.monthlyTotal : 0,
+      totalAmount: s ? s.totalAmount : 0,
+    };
+  });
+}
+
+export async function exportNewCustomersFile(
+  input: ExportNewCustomersInput,
+  session: Session
+): Promise<{ filePath: string; rowCount: number }> {
+  const rows = collectNewCustomers(input, session);
+
+  if (rows.length === 0) {
     throw new BusinessRuleError(
-      "لا توجد أقساط مستحقة مطابقة لهذا الشهر."
+      "لا يوجد زبائن حديثو التسجيل خلال الفترة المحددة."
     );
   }
 
-  // جلب فئات البنود المشاركة من قاعدة البيانات — لتوجيه CompteB/CLE
-  // إلى حساب الفئة التي حُفظ بها العقد (fallback: حساب المحل للبنود
-  // بدون فئة).
-  const categoryIds = [
-    ...new Set(
-      matched
-        .map(({ item }) => item.categoryId)
-        .filter((id): id is number => id != null)
-    ),
-  ];
-  const categoryRows =
-    categoryIds.length > 0
-      ? db
-          .select()
-          .from(categories)
-          .where(inArray(categories.id, categoryIds))
-          .all()
-      : [];
-  const categoryById = new Map(categoryRows.map((c) => [c.id, c]));
+  // اسم الفئة في اسم الملف عند الفلترة (بتنظيف محارف غير صالحة)
+  let catSuffix = "";
+  if (input.categoryId != null) {
+    const db = getDb();
+    const category = db
+      .select()
+      .from(categories)
+      .where(eq(categories.id, input.categoryId))
+      .all()[0];
+    catSuffix = `_${(category?.name ?? `CAT${input.categoryId}`).replace(
+      /[\\/:*?"<>|]/g,
+      "-"
+    )}`;
+  }
 
-  // عدّاد توجيه CompteB: كم صفًا وُجِّه لحساب الفئة وكم صفًا بقي على
-  // حساب المحل (بنود محفوظة بدون فئة) — يُطبع في السجل للتشخيص.
-  let routedCount = 0;
-  let storeCount = 0;
-
-  // بناء صفوف التصدير — كل قسط مستحق = صف واحد في ETAT BALAYAGE.
-  // [تقسيم الاقتطاع] القسط المقسّم ينتج عدة صفوف (جزء = سطر) بمبلغ
-  // الجزء ومرجعه الملوّن، والمجموع يبقى مطابقًا للخطة الأصلية.
-  const rows = matched.map(({ installment, item, customer }) => {
-    // CompteB/CLE = حساب الفئة المرتبطة بالبند إن وجدت — excelExport
-    // يكتب حقل store كما هو في العمودين 6/7 (CompteB/CLE).
-    const category =
-      item.categoryId != null ? categoryById.get(item.categoryId) : undefined;
-    const compteB = category
-      ? { ccp: category.ccpAccount, ccpKey: category.ccpKey }
-      : { ccp: store.ccp, ccpKey: store.ccpKey };
-    if (category) {
-      routedCount++;
-    } else {
-      storeCount++;
-    }
-    return {
-      customer: {
-        ccp: customer.ccp,
-        ccpKey: customer.ccpKey,
-        lastName: customer.lastName,
-        firstName: customer.firstName,
-      },
-      contractItem: {
-        // مبلغ ومرجع القسط نفسه (وليس البند) — متطابقان للقسط العادي،
-        // ومخصصان للجزء (2000 + FP...-N) عند التقسيم.
-        amount: installment.amount,
-        ddebut: item.ddebut,
-        dfin: item.dfin,
-        nbrEcheance: item.nbrEcheance,
-        jourPrel: item.jourPrel,
-        reference: installment.reference,
-      },
-      store: compteB,
-    };
-  });
-
-  // سجل تشخيصي — إن كان "من الفئة: 0" فكل البنود المشاركة محفوظة بدون
-  // فئة (لهذا ظهر حساب المحل في CompteB)؛ وعدم ظهور السطر إطلاقًا يعني
-  // أن نسخة debits.service.ts لديك قديمة.
   console.log(
-    `[debits.service ${DEBITS_SERVICE_VERSION}] exportBalayage categoryId=${input.categoryId ?? "ALL"} → ${matched.length} صف | CompteB: ${routedCount} من الفئة، ${storeCount} من المحل`
+    `[debits.service ${DEBITS_SERVICE_VERSION}] exportNewCustomers ${input.year}-${String(input.month).padStart(2, "0")} categoryId=${input.categoryId ?? "ALL"} → ${rows.length} زبون`
   );
 
-  // تصدير
-  const buffer = await exportBalayage({
-    rows,
-    exportDate: new Date(),
-  });
+  // توليد الملف
+  const buffer = await exportNewCustomers({ rows, exportDate: new Date() });
 
   // حفظ الملف (dialog للمستخدم يختار المسار)
-  // مع فلتر الفئة: اسم الفئة في اسم الملف (بتنظيف محارف غير صالحة)؛
-  // بدون الفلتر: كل الفئات.
-  const catSuffix =
-    input.categoryId != null
-      ? `_${(categoryById.get(input.categoryId)?.name ?? `CAT${input.categoryId}`).replace(/[\\/:*?"<>|]/g, "-")}`
-      : "";
   const result = await dialog.showSaveDialog({
-    title: "حفظ ETAT BALAYAGE",
+    title: "حفظ قائمة الزبائن الحديثو التسجيل",
     defaultPath: path.join(
       app.getPath("documents"),
-      `ETAT_BALAYAGE_${input.month}_${input.year}${catSuffix}.xlsx`
+      `NOUVEAUX_CLIENTS_${input.month}_${input.year}${catSuffix}.xlsx`
     ),
     filters: [{ name: "Excel", extensions: ["xlsx"] }],
   });
@@ -380,7 +372,9 @@ export async function exportBalayageFile(
   }
 
   fs.writeFileSync(result.filePath, buffer);
-  logger.info(`[debits] تصدير BALAYAGE: ${result.filePath} (${rows.length} صف)`);
+  logger.info(
+    `[debits] تصدير الزبائن الحديثو التسجيل: ${result.filePath} (${rows.length} زبون)`
+  );
 
   return { filePath: result.filePath, rowCount: rows.length };
 }
