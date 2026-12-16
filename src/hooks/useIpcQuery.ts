@@ -7,6 +7,9 @@
 //   - cache بسيط في الذاكرة (default 60s) لتفادي الطلبات المتكررة.
 //   - refetch يدوي + refetchOnMount.
 //   - إعادة المحاولة مرة واحدة عند TransportError.
+//   - تحديث حيّ (state management): كل استعلام مركّب مسجّل كمستمع على
+//     مفتاحه — أي إبطال (بعد mutation مثلًا) يُبلغه فيعيد الجلب فورًا
+//     بلا reload ولا إعادة mount (انظر invalidateIpcQuery* أدناه).
 //
 // مثال:
 //   const { data, isLoading, error, refetch } = useIpcQuery(
@@ -65,6 +68,45 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
+
+// ============================================================
+// طبقة الاشتراك (state management) — الإبطال يُبلغ المكوّنات فورًا
+// ============================================================
+// قبلها: invalidateIpcQuery* كانت تحذف مدخل الكاش فقط — المكوّن المركّب
+// كان يبقى يعرض بياناته القديمة حتى إعادة فتح الصفحة أو reload. الآن كل
+// useIpcQuery مركّب يسجّل مستمعًا على مفتاحه، وأي إبطال (مفتاح/بادئة/الكل)
+// يُبلغ المستمعين فيعيدون الجلب فورًا — تحديث حيّ لكل الشاشات بعد أي تعديل.
+type CacheListener = () => void;
+
+const listeners = new Map<string, Set<CacheListener>>();
+
+function subscribeKey(key: string, fn: CacheListener): () => void {
+  let set = listeners.get(key);
+  if (!set) {
+    set = new Set();
+    listeners.set(key, set);
+  }
+  set.add(fn);
+  return () => {
+    const s = listeners.get(key);
+    if (!s) return;
+    s.delete(fn);
+    if (s.size === 0) listeners.delete(key);
+  };
+}
+
+function notifyListeners(match: (key: string) => boolean): void {
+  for (const [key, set] of listeners) {
+    if (!match(key)) continue;
+    for (const fn of set) {
+      try {
+        fn();
+      } catch {
+        // مستمع ميت (مكوّن في مرحلة إزالة) لا يُعطّل البقية
+      }
+    }
+  }
+}
 
 function makeKey<C extends IpcChannel>(
   channel: C,
@@ -203,23 +245,42 @@ export function useIpcQuery<C extends IpcChannel>(
     void fetch();
   }, [fetch]);
 
+  // الاشتراك في إبطال هذا المفتاح — أي mutation يُبطل الكاش (افتراضيًا
+  // الكاش كله) يُبلغ هذا المكوّن فيعيد الجلب فورًا دون reload ولا إعادة
+  // mount. enabled=false (استعلام مؤجل) لا يُجلب عند الإبلاغ.
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+  useEffect(() => {
+    return subscribeKey(key, () => {
+      if (enabledRef.current) void fetch();
+    });
+  }, [key, fetch]);
+
   return { data, isLoading, isFetching, error, refetch };
 }
 
 // ============================================================
-// Helper لتجاوز الكاش (مثلاً بعد mutation)
+// Helpers الإبطال — تحذف الكاش وتُبلغ المكوّنات المركّبة فورًا
+// (state management: التحديث يصل لكل الشاشات المفتوحة بلا reload)
 // ============================================================
+// إبطال مفتاح واحد — يُبلغ المستمعين المسجلين على هذا المفتاح تحديدًا.
 export function invalidateIpcQuery(key: string): void {
   cache.delete(key);
+  notifyListeners((k) => k === key);
 }
 
+// إبطال كل الكاش — يُبلغ كل مكوّن مركّب ليعيد جلب بياناته فورًا.
+// هذا هو الافتراضي بعد أي mutation ناجحة (انظر useIpcMutation).
 export function invalidateAllIpcQueries(): void {
   cache.clear();
+  notifyListeners(() => true);
 }
 
 // invalidate by prefix — مفيد لـ "invalidate customers:*"
+// يُبلغ كل مستمع مفتاحه يبدأ بالبادئة.
 export function invalidateIpcQueryPrefix(prefix: string): void {
   for (const k of Array.from(cache.keys())) {
     if (k.startsWith(prefix)) cache.delete(k);
   }
+  notifyListeners((k) => k.startsWith(prefix));
 }
