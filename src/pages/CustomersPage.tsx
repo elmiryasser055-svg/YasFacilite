@@ -14,7 +14,9 @@
 //   - customers:search  → قراءة (Paginated<Customer>)
 //   - customers:create  → إنشاء
 //   - customers:update  → تعديل
-//   - customers:delete  → حذف soft
+//   - customers:delete  → حذف soft — مع خيار deleteContracts من نافذة
+//     الحذف («هل تريد حذف عقوده أيضًا؟»): عقود الزبون وبنوده وأقساطه
+//     تُحذف معه اختياريًا داخل نفس transaction
 //   - (غير مباشرة عبر المكوّنات المشتركة): contracts:createItem / products:search /
 //     print:getPrelevementData
 //
@@ -42,7 +44,6 @@ import {
   Textarea,
   DataTable,
   Modal,
-  ConfirmDialog,
   Badge,
   type Column,
 } from "../components/ui";
@@ -164,9 +165,21 @@ export function CustomersPage() {
     onError: (err) => toast.error(translateError(err, t)),
   });
 
+  // حذف الزبون — مع خيار «حذف عقوده أيضًا» من نافذة الحذف.
+  // عند حذف عقود: أرقام شاشة الاقتطاعات وكل التقارير تتغيّر — نلغي
+  // كاشاتها فورًا (بدل انتظار انتهاء staleTime) حتى تبقى كل الشاشات
+  // متسقة مع الحذف.
   const deleteMutation = useIpcMutation("customers:delete", {
-    onSuccess: () => {
-      toast.success(t("customers.deleted"));
+    onSuccess: (res) => {
+      if (res.contractsDeleted > 0) {
+        toast.success(t("customers.deletedWithContracts"));
+        invalidateIpcQueryPrefix("contracts:");
+        invalidateIpcQueryPrefix("contractItems:");
+        invalidateIpcQueryPrefix("debits:");
+        invalidateIpcQueryPrefix("reports:");
+      } else {
+        toast.success(t("customers.deleted"));
+      }
       invalidateIpcQueryPrefix(SEARCH_CACHE_PREFIX);
       refetch();
       setDeleteTarget(null);
@@ -177,6 +190,8 @@ export function CustomersPage() {
   // نموذج الإنشاء/التعديل
   const [formState, setFormState] = useState<CustomerFormState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
+  // خيار حذف العقود في نافذة حذف الزبون — "keep" افتراضيًا عند كل فتح
+  const [deleteChoice, setDeleteChoice] = useState<"keep" | "withContracts">("keep");
 
   // ===== حالة تدفق ما بعد التسجيل: عقد → طباعة (اختياري) =====
   // contractCustomer: الزبون المُنشأ حديثًا — تُفتح له نافذة إنشاء عقد فورًا.
@@ -295,7 +310,10 @@ export function CustomersPage() {
                 variant="ghost"
                 size="sm"
                 leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                onClick={() => setDeleteTarget(c)}
+                onClick={() => {
+                  setDeleteChoice("keep");
+                  setDeleteTarget(c);
+                }}
               >
                 {t("common.delete")}
               </Button>
@@ -330,25 +348,22 @@ export function CustomersPage() {
         />
       )}
 
-      {/* تأكيد الحذف */}
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title={t("customers.deleteConfirm")}
-        description={
-          deleteTarget
-            ? `${deleteTarget.firstName} ${deleteTarget.lastName}`
-            : undefined
-        }
-        confirmLabel={t("common.delete")}
-        variant="danger"
-        isLoading={deleteMutation.isLoading}
-        onConfirm={async () => {
-          if (deleteTarget) {
-            await deleteMutation.mutateAsync({ id: deleteTarget.id });
-          }
-        }}
-        onCancel={() => setDeleteTarget(null)}
-      />
+      {/* نافذة الحذف — تسأل المستخدم: هل تريد حذف عقوده أيضًا؟ */}
+      {deleteTarget && (
+        <CustomerDeleteModal
+          customer={deleteTarget}
+          choice={deleteChoice}
+          onChoiceChange={setDeleteChoice}
+          isLoading={deleteMutation.isLoading}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={async () => {
+            await deleteMutation.mutateAsync({
+              id: deleteTarget.id,
+              deleteContracts: deleteChoice === "withContracts",
+            });
+          }}
+        />
+      )}
 
       {/* ===== الخطوة 2: إنشاء عقد للزبون المُنشأ حديثًا (اختيارية — يمكن تخطيها) ===== */}
       {contractCustomer && (
@@ -644,6 +659,122 @@ function CustomerFormModal({
           />
         </div>
       </form>
+    </Modal>
+  );
+}
+
+// ============================================================
+// نافذة حذف الزبون — تسأل: هل تريد حذف عقوده أيضًا؟
+// ============================================================
+// خياران واضحان بدل تأكيد عمياء:
+//   «الإبقاء على عقوده» (الافتراضي) — الزبون يُحذف وعقود تبقى كسجلات تاريخية.
+//   «حذف عقوده أيضًا» — كل عقوده وبنوده وأقساطه تختفي من القوائم والتقارير.
+// زر التأكيد يتغيّر حسب الاختيار (حذف الزبون فقط / حذف الزبون وعقوده).
+interface CustomerDeleteModalProps {
+  customer: Customer;
+  choice: "keep" | "withContracts";
+  onChoiceChange: (c: "keep" | "withContracts") => void;
+  isLoading: boolean;
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}
+
+function CustomerDeleteModal({
+  customer,
+  choice,
+  onChoiceChange,
+  isLoading,
+  onClose,
+  onConfirm,
+}: CustomerDeleteModalProps) {
+  const { t } = useTranslation();
+
+  const options: {
+    value: "keep" | "withContracts";
+    title: string;
+    hint: string;
+  }[] = [
+    {
+      value: "keep",
+      title: t("customers.deleteKeepContracts"),
+      hint: t("customers.deleteKeepContractsHint"),
+    },
+    {
+      value: "withContracts",
+      title: t("customers.deleteWithContracts"),
+      hint: t("customers.deleteWithContractsHint"),
+    },
+  ];
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="md"
+      title={t("customers.deleteConfirm")}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={isLoading}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            variant="danger"
+            isLoading={isLoading}
+            disabled={isLoading}
+            onClick={onConfirm}
+          >
+            {choice === "withContracts"
+              ? t("customers.deleteBoth")
+              : t("customers.deleteOnly")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-[var(--text-secondary)]">
+          <span className="font-semibold text-[var(--text-primary)]">
+            {customer.firstName} {customer.lastName}
+          </span>
+          {" — "}
+          {t("customers.deleteContractsQuestion")}
+        </p>
+
+        <div className="space-y-2">
+          {options.map((opt) => {
+            const active = choice === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onChoiceChange(opt.value)}
+                className={
+                  "w-full rounded-xl border p-3 text-start transition-all " +
+                  (active
+                    ? "border-[var(--color-danger-500)] bg-[var(--color-danger-50)]"
+                    : "border-[var(--glass-border)] bg-[var(--bg-card)] hover:bg-[var(--bg-hover)]")
+                }
+              >
+                <span className="flex items-center gap-2">
+                  <span
+                    className={
+                      "h-3.5 w-3.5 shrink-0 rounded-full border-2 " +
+                      (active
+                        ? "border-[var(--color-danger-500)] bg-[var(--color-danger-500)]"
+                        : "border-[var(--text-muted)] bg-transparent")
+                    }
+                  />
+                  <span className="text-sm font-semibold text-[var(--text-primary)]">
+                    {opt.title}
+                  </span>
+                </span>
+                <span className="mt-1 block ps-6 text-xs text-[var(--text-muted)]">
+                  {opt.hint}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </Modal>
   );
 }
