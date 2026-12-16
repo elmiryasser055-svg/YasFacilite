@@ -231,10 +231,11 @@ export function DebitsPage() {
   // ============================================================
   // Mutations
   // ============================================================
-  // تصدير BALAYAGE
+  // تصدير الزبائن الحديثو التسجيل (كان ETAT BALAYAGE — نفس القناة
+  // debits:exportBalayage لكن الخدمة صارت تصدّر قائمة الزبائن الجدد)
   const exportMutation = useIpcMutation("debits:exportBalayage", {
     onSuccess: (res) => {
-      toast.success(t("debits.exportSuccess", { count: res.rowCount }));
+      toast.success(t("debits.exportNewCustomersSuccess", { count: res.rowCount }));
     },
     onError: (err) => toast.error(translateError(err, t)),
   });
@@ -309,8 +310,9 @@ export function DebitsPage() {
   // Handlers
   // ============================================================
   async function handleExport() {
-    // تصدير BALAYAGE يتجاهل فلتر الحالة عمدًا — ملف البنك يجب أن يشمل
-    // كل أقساط الشهر بغضّ النظر عن الفلترة المعروضة على الشاشة
+    // الشهر/السنة المختاران هنا = فترة التسجيل (createdAt) وليس شهر
+    // استحقاق الأقساط: الافتراضي الشهر الحالي = الزبائن الحديثو التسجيل.
+    // فلتر الفئة (إن اختير) يقصّ القائمة على زبائن لهم بند في تلك الفئة.
     await exportMutation.mutateAsync({
       month,
       year,
@@ -372,7 +374,7 @@ export function DebitsPage() {
                 isLoading={exportMutation.isLoading}
                 disabled={exportMutation.isLoading}
               >
-                {t("debits.exportBalayage")}
+                {t("debits.exportNewCustomers")}
               </Button>
             )}
             {canImport && (
