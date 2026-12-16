@@ -81,4 +81,4 @@ export type GetMonthlyDebitsInput = z.infer<typeof getMonthlyDebitsSchema>;
 export type ExportNewCustomersInput = z.infer<typeof exportNewCustomersSchema>;
 export type ImportRetourInput = z.infer<typeof importRetourSchema>;
 export type SplitInstallmentInput = z.infer<typeof splitInstallmentSchema>;
-export type UnsplitInstallmentInput = z.infer<typeof unsplitInstallmentSchema>
+export type UnsplitInstallmentInput = z.infer<typeof unsplitInstallmentSchema>;
