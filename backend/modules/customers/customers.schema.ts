@@ -51,11 +51,17 @@ export const deleteCustomerSchema = z.object({
 //   عقوده» قابلة للتصفح — الزبون المحذوف يظهر في قائمة العقود فقط إن كان
 //   يملك عقدًا واحدًا غير محذوف (فلتر EXISTS داخل الـ service)، مع شارة
 //   «زبون محذوف» في الواجهة. صفحة الزبائن لا تمرره فتظل القائمة نظيفة.
+//
+// categoryId (اختياري — صفحة الطباعة):
+//   فلتر فئة الاقتطاع المحفوظة في قاعدة البيانات — يُقصّ النتائج على
+//   الزبائن الذين لديهم بند واحد فأكثر في هذه الفئة عبر عقد غير محذوف
+//   (فلتر EXISTS داخل الـ service). بدون الفلتر = القائمة كاملة.
 export const searchCustomersSchema = z.object({
   query: z.string().trim().max(100),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(30),
   includeDeleted: z.boolean().optional().default(false),
+  categoryId: z.number().int().positive().optional(),
 });
 
 // --- استخراج الأنواع ---

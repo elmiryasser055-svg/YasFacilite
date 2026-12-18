@@ -4,7 +4,7 @@
 
 import { eq, and, like, or, isNull, count, sql, exists } from "drizzle-orm";
 import { getDb } from "../../lib/db";
-import { customers, stores, contracts } from "../../../db/schema";
+import { customers, stores, contracts, contractItems } from "../../../db/schema";
 import { logChange, generateUuid } from "../../lib/sync";
 import { padCcp, normalizeCcp } from "../../lib/dateUtils";
 import { NotFoundError, BusinessRuleError } from "../../middleware/errors";
@@ -244,7 +244,7 @@ export async function deleteCustomer(
 }
 
 // ============================================================
-// search — بحث بالاسم / CCP / الهاتف
+// search — بحث بالاسم / CCP / الهاتف (+ فلتر فئة الاقتطاع اختياريًا)
 // ============================================================
 // إصلاح خلل «مسافة في البحث ⇒ لا نتائج»:
 // 1) تطبيع النص: قصّ الفراغات الطرفية + دمج الفراغات المتعددة داخليًا،
@@ -254,6 +254,8 @@ export async function deleteCustomer(
 //    اسمه الأول «Ahmed» ولقبه «Benali»، وهو ما كان مستحيلًا سابقًا
 //    لأن LIKE %ahmed ben% لا يطابق أي حقل منفرد.
 // 3) نص فارغ (أو مسافات فقط) ⇒ بلا فلتر بحث ⇒ القائمة كاملة.
+// 4) categoryId (صفحة الطباعة): زبائن لهم بند واحد فأكثر في الفئة
+//    المختارة عبر عقد غير محذوف — EXISTS حتى لا يكرّر JOIN الصفوف.
 
 export async function searchCustomers(
   input: SearchCustomersInput,
@@ -297,9 +299,33 @@ export async function searchCustomers(
       )
     : isNull(customers.deletedAt);
 
+  // categoryId (فلتر الفئة — صفحة الطباعة): يُقصّ النتائج على الزبائن
+  // الذين لديهم بند واحد فأكثر في الفئة المختارة عبر عقد غير محذوف.
+  // EXISTS داخل الـ where — لا JOIN مباشر حتى لا يكرّر صفوف الزبون
+  // (زبون له عدة بنود في نفس الفئة يظهر مرة واحدة).
+  const categoryFilter = input.categoryId
+    ? exists(
+        db
+          .select({ one: sql`1` })
+          .from(contractItems)
+          .innerJoin(contracts, eq(contractItems.contractId, contracts.id))
+          .where(
+            and(
+              eq(contractItems.categoryId, input.categoryId),
+              eq(contractItems.storeId, session.storeId),
+              isNull(contractItems.deletedAt),
+              eq(contracts.customerId, customers.id),
+              eq(contracts.storeId, session.storeId),
+              isNull(contracts.deletedAt)
+            )
+          )
+      )
+    : undefined;
+
   const whereClause = and(
     eq(customers.storeId, session.storeId),
     includeDeletedFilter,
+    categoryFilter,
     ...tokenMatches
   );
 
