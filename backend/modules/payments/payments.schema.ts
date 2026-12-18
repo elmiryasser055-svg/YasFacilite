@@ -15,5 +15,10 @@ export const getPaymentsByCustomerSchema = z.object({
   customerId: z.number().int().positive(),
 });
 
-export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
+// نظرة عقود الزبون — payments:getCustomerContracts
+// عقود الزبون وبنوده مع المتبقي وأسطر أشهر الدفع (لصفحة الدفعات)
+export const getCustomerContractsSchema = z.object({
+  customerId: z.number().int().positive(),
+});
 
+export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
