@@ -15,7 +15,7 @@
 import { useTranslation } from "react-i18next";
 import { motion } from "framer-motion";
 import { usePrefersReducedMotion } from "../../lib/animations";
-import Logo from "../../../public/yasfacilite-col.png";
+import { AppLogo } from "./AppLogo";
 
 export function PageLoader({ label }: { label?: string }) {
   const { t } = useTranslation();
@@ -48,18 +48,18 @@ export function PageLoader({ label }: { label?: string }) {
             transition={{ duration: 1.1, ease: "linear", repeat: Infinity }}
           />
         )}
-        <motion.img
-          src={Logo}
-          alt=""
-          draggable={false}
-          className="h-12 w-12 rounded-xl object-contain"
+        <motion.div
+          className="flex h-12 w-12 items-center justify-center"
           animate={reduced ? undefined : { scale: [1, 1.06, 1] }}
           transition={{
             duration: 1.6,
             ease: "easeInOut",
             repeat: Infinity,
           }}
-        />
+        >
+          {/* AppLogo يتتبع الثيم (فاتح/مظلم) — نفس مكوّن الشعار الموحّد */}
+          <AppLogo variant="col" className="h-12 w-12 rounded-xl object-contain" />
+        </motion.div>
       </div>
 
       {/* نص التحميل */}
