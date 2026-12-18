@@ -10,6 +10,9 @@ import { fr } from "./locales/fr";
 // إضافة قسم العقود للهيكل الجديد (عربية + فرنسية) — تُدمج فوق
 // namespace "contracts" لكل لغة في resources أدناه.
 import { arContractsUi, frContractsUi } from "./locales/contractsUi";
+// إضافة قسم الطباعة للهيكل الجديد (عربية + فرنسية) — تُدمج فوق
+// namespace "print" لكل لغة في resources أدناه.
+import { arPrintUi, frPrintUi } from "./locales/printUi";
 
 import type { Language } from "../types";
 
@@ -52,12 +55,21 @@ export type Namespace = (typeof NAMESPACES)[number];
 // ============================================================
 void i18n.use(initReactI18next).init({
   resources: {
-    // حزمة كل لغة + مفاتيح قسم العقود الجديدة (contractsUi) فوق namespace contracts
+    // حزمة كل لغة + مفاتيح قسم العقود الجديدة (contractsUi) + مفاتيح
+    // قسم الطباعة الجديدة (printUi) فوق namespaces contracts و print
     ar: {
-      ...flatten({ ...ar, contracts: { ...ar.contracts, ...arContractsUi } }),
+      ...flatten({
+        ...ar,
+        contracts: { ...ar.contracts, ...arContractsUi },
+        print: { ...ar.print, ...arPrintUi },
+      }),
     },
     fr: {
-      ...flatten({ ...fr, contracts: { ...fr.contracts, ...frContractsUi } }),
+      ...flatten({
+        ...fr,
+        contracts: { ...fr.contracts, ...frContractsUi },
+        print: { ...fr.print, ...frPrintUi },
+      }),
     },
   },
   // اللغة الابتدائية من التخزين المحلي (yasfacilite.lang) — كانت ثابتة
