@@ -189,6 +189,10 @@ export interface SearchCustomersInput {
   // عقدًا غير محذوف (خيار «الإبقاء على عقوده» عند حذف الزبون) — تظهر مع
   // شارة «زبون محذوف» وتُعطّل إضافة عقود جديدة. صفحة الزبائن لا تمرره.
   includeDeleted?: boolean;
+  // فلتر فئة الاقتطاع (اختياري — صفحة الطباعة): يُقصّ النتائج على الزبائن
+  // الذين لديهم بند واحد فأكثر في هذه الفئة عبر عقد غير محذوف. الفئات
+  // تُجلب من قاعدة البيانات (categories:list) وتُعرض كشارات اختيار.
+  categoryId?: number;
 }
 export interface ByIdInput {
   id: number;
@@ -247,8 +251,8 @@ export interface ByCustomerIdInput {
 
 // --- categories ---
 // (تطابق categories.schema.ts في backend)
-// الفئة = اسم + حساب CCP. يوم الاقتطاع ليس للفئة — يُشتق من تاريخ
-// أول اقتطاع للبند (نفس يوم كل شهر)، فالفئة الواحدة تخدم أي يوم.
+// الفئة = اسم + حساب CCP. يوم الاقتطاع ليس للفئة — يُشتق من تاريخ أول اقتطاع
+// للبند (نفس يوم كل شهر، 1-31)، فالفئة الواحدة تخدم أي يوم.
 // الفئات تُسجل من التسجيل الأولي أو الإعدادات وتُجلب من قاعدة البيانات.
 export interface CategoryInput {
   name: string;
@@ -292,7 +296,7 @@ export interface DebitsStats {
 }
 export interface ExportNewCustomersInput {
   month: number; // شهر التسجيل المطلوب (وليس شهر استحقاق الأقساط)
-  year: number; // سنة التسجيل المطلوبة
+  year: number; // سنة التسجيل المطلوب
   categoryId?: number; // فلتر الفئة — اختياري؛ يقصّ القائمة على زبائن لهم بند في الفئة
 }
 export interface ImportRetourInput {
@@ -326,13 +330,6 @@ export interface OpenRetourFileResult {
 }
 
 // --- sync ---
-// المزامنة عبر ملف (المرحلة 1): لقطة كاملة لجداول الأعمال تصدر إلى
-// ملف ‎.yasx (JSON مغلّف: gzip + تشفير AES-256-GCM اختياري)، تُنقل
-// يدويًا (USB / WhatsApp / بريد) ثم تُفحص وتُدمج في الجهاز الآخر.
-// الأنواع هنا تطابق backend/modules/sync/sync.schema.ts و sync.service.ts.
-
-// sync:exportFile — كلمة مرور اختيارية لحماية الملف (يُنصح بها —
-// الملف يحمل حسابات CCP للزبائن). غائب/فارغ = ملف غير مشفر.
 export interface SyncExportInput {
   password?: string;
 }
@@ -897,7 +894,7 @@ export interface SyncImportSummary {
   peerDevicesRegistered: number;
 }
 
-// sync:importFile — canceled=true عند إلغاء حوار الاختيار.
+// sync:importFile — canceled=true عند إلغاء الاختيار.
 export interface SyncImportResult {
   canceled: boolean;
   fileName?: string;
