@@ -37,7 +37,6 @@ import { PageLoader, ToastContainer } from "./components/ui";
 // الافتراضي في الصفحة = lazy مباشر؛ الاسمي = عبر then(m => …)
 // ============================================================
 const LoginPage = lazy(() => import("./pages/LoginPage"));
-const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const CustomersPage = lazy(() =>
   import("./pages/CustomersPage").then((m) => ({ default: m.CustomersPage }))
 );
@@ -58,9 +57,6 @@ const PaymentsPage = lazy(() =>
 );
 const ReportsPage = lazy(() =>
   import("./pages/ReportsPage").then((m) => ({ default: m.ReportsPage }))
-);
-const BackupPage = lazy(() =>
-  import("./pages/BackupPage").then((m) => ({ default: m.BackupPage }))
 );
 const LicensePage = lazy(() =>
   import("./pages/LicensePage").then((m) => ({ default: m.LicensePage }))
@@ -97,7 +93,6 @@ function useBootstrapUi() {
 function usePreloadPages() {
   useEffect(() => {
     const warm = () => {
-      void import("./pages/DashboardPage");
       void import("./pages/CustomersPage");
       void import("./pages/ProductsPage");
       void import("./pages/ContractsPage");
@@ -105,7 +100,6 @@ function usePreloadPages() {
       void import("./pages/PrintPage");
       void import("./pages/PaymentsPage");
       void import("./pages/ReportsPage");
-      void import("./pages/BackupPage");
       void import("./pages/LicensePage");
       void import("./pages/SettingsPage");
     };
@@ -147,7 +141,6 @@ function AppRoutes() {
           </SetupGate>
         }
       >
-        <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/customers" element={<CustomersPage />} />
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/contracts" element={<ContractsPage />} />
@@ -155,14 +148,18 @@ function AppRoutes() {
         <Route path="/print" element={<PrintPage />} />
         <Route path="/payments" element={<PaymentsPage />} />
         <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/backup" element={<BackupPage />} />
         <Route path="/license" element={<LicensePage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
 
-      {/* الافتراضي */}
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      {/* الافتراضي — التقارير هي الصفحة الأولى للزبون.
+          مسارا /dashboard و /backup أُزيلتا: لوحة المؤشرات استُغنيت
+          عنها لصالح التقارير، والنسخ الاحتياطي يعيش كتبويب في الإعدادات —
+          إعادة التوجيه تحفظ الروابط القديمة وعادة المستخدم. */}
+      <Route path="/" element={<Navigate to="/reports" replace />} />
+      <Route path="/dashboard" element={<Navigate to="/reports" replace />} />
+      <Route path="/backup" element={<Navigate to="/settings" replace />} />
+      <Route path="*" element={<Navigate to="/reports" replace />} />
     </Routes>
   );
 }
@@ -176,7 +173,7 @@ export default function App() {
 
   return (
     // fallback الإقلاع — يظهر فقط عند تحميل chunk أول صفحة (login أو
-    // dashboard)؛ بعدها تُدار التحميلات داخل AppLayout بـ PageLoader.
+    // reports)؛ بعدها تُدار التحميلات داخل AppLayout بـ PageLoader.
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center">

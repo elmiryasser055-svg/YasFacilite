@@ -40,8 +40,9 @@ export default function LoginPage() {
   const controls = useAnimationControls();
 
   // الوجهة بعد تسجيل الدخول (إن أتينا من redirect بسبب auth gate)
+  // التقارير هي الصفحة الأولى للزبون — استُغني عن لوحة المؤشرات.
   const from =
-    (location.state as { from?: string } | null)?.from ?? "/dashboard";
+    (location.state as { from?: string } | null)?.from ?? "/reports";
 
   const {
     register,

@@ -1,16 +1,16 @@
-// frontend/src/components/layout/navConfig.ts
+// src/components/layout/navConfig.ts
 // YasFacilite — تعريف عناصر التنقّل في الـ Sidebar.
 // يربط كل route بـ: icon, i18nKey, requiredPermission (لإخفاء العناصر بدون صلاحية).
+// التقارير هي أول عنصر — هي الصفحة الأولى بعد تسجيل الدخول
+// (لوحة المؤشرات أُزيلت لصالحها، والنسخ الاحتياطي تبويب في الإعدادات).
 
 import {
-  LayoutDashboard,
   Users,
   Refrigerator,
   FileText,
   CalendarClock,
   Wallet,
   BarChart3,
-  DatabaseBackup,
   Settings,
   KeyRound,
   Printer,
@@ -33,10 +33,10 @@ export interface NavItem {
 // ============================================================
 export const NAV_ITEMS: NavItem[] = [
   {
-    path: "/dashboard",
-    labelKey: "layout.dashboard",
-    icon: LayoutDashboard,
-    requiredPermissions: ["customers.view", "products.view", "contracts.view"],
+    path: "/reports",
+    labelKey: "layout.reports",
+    icon: BarChart3,
+    requiredPermissions: ["reports.view"],
     enabled: true,
   },
   {
@@ -79,20 +79,6 @@ export const NAV_ITEMS: NavItem[] = [
     labelKey: "layout.payments",
     icon: Wallet,
     requiredPermissions: ["payments.view", "payments.create"],
-    enabled: true,
-  },
-  {
-    path: "/reports",
-    labelKey: "layout.reports",
-    icon: BarChart3,
-    requiredPermissions: ["reports.view"],
-    enabled: true,
-  },
-  {
-    path: "/backup",
-    labelKey: "layout.backup",
-    icon: DatabaseBackup,
-    requiredPermissions: ["backup.export", "backup.import"],
     enabled: true,
   },
   // {
