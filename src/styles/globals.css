@@ -3,10 +3,11 @@
 @tailwind utilities;
 
 /* ============================================================
-   YasCode Supérette — Global Styles (Glassmorphism Edition)
+   YasFacilite — Global Styles (Glassmorphism Edition)
    الألوان: Soft Blue #B6DFED · Midnight Navy #002941 · Coral #FD6E6E
    تصميم زجاجي (Glassmorphism): خلفيات شفافة + blur + حدود ناعمة
    يدعم الوضع الفاتح والوضع المظلم (Dark Mode)
+   التطبيق عربي أولاً (RTL): مكدس الخطوط يبدأ بخطوط عربية
    ============================================================ */
 
 /* ── 1. متغيرات الألوان (CSS Variables) — الوضع الفاتح ── */
@@ -83,6 +84,7 @@
   --bg-card:        rgb(255 255 255 / 0.55);
   --bg-card-solid:  #f4fafc;           /* احتياطي للمتصفحات بدون backdrop-filter */
   --bg-sidebar:     rgb(255 255 255 / 0.45);
+  --bg-navbar:      rgb(255 255 255 / 0.55);   /* Navbar hover-reveal: شفافية متوسطة */
   --bg-hover:       rgb(0 41 65 / 0.06);
   --bg-active:      rgb(0 41 65 / 0.12);
 
@@ -136,9 +138,10 @@
   --space-8: 32px;
   --space-10: 40px;
 
-  /* Font */
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", "Fira Code", monospace;
+  /* Font — عربي أولاً: Cairo إن وُجد، ثم Dubai/Segoe UI المرفقة مع Windows
+     (Inter بلا حروف عربية — تعمل فقط للأرقام واللاتينية عبر fallback لكل حرف) */
+  --font-sans: "Cairo", "Dubai", "Segoe UI", "Tajawal", "Noto Sans Arabic", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", "Consolas", monospace;
 }
 
 /* ── 1.b متغيرات الألوان — الوضع المظلم (Dark Mode) ──
@@ -212,6 +215,7 @@
   --bg-card:        rgb(182 223 237 / 0.07);
   --bg-card-solid:  #01263c;
   --bg-sidebar:     rgb(0 20 35 / 0.45);
+  --bg-navbar:      rgb(0 20 35 / 0.55);
   --bg-hover:       rgb(182 223 237 / 0.08);
   --bg-active:      rgb(182 223 237 / 0.14);
 
@@ -272,6 +276,7 @@ html {
     color: var(--text-primary);
     line-height: 1.6;
     overflow-x: hidden;
+    overscroll-behavior: none; /* إحساس تطبيق سطح مكتب: بلا ارتداد/تمرير متسلسل */
     transition: background-color var(--transition-normal), color var(--transition-normal);
   }
 
@@ -299,6 +304,23 @@ html {
   .dark ::selection {
     background: var(--color-accent-400);
     color: #ffffff;
+  }
+
+  /* إزالة أسهم input[type=number] — مظهر أنظف، والتحكم يبقى عبر أزرار التطبيق */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+
+  /* حلقة تركيز واضحة للوحة المفاتيح (إتاحة — لا تظهر مع الفأرة) */
+  :focus-visible {
+    outline: 2px solid var(--brand-coral);
+    outline-offset: 2px;
   }
 }
 
@@ -458,7 +480,7 @@ html {
   .delay-400 { animation-delay: 400ms; }
   .delay-500 { animation-delay: 500ms; }
 
-  /* Glass utilities — تُضاف على أي عنصر (sidebar, header, modal, dropdown...) */
+  /* Glass utilities — تُضاف على أي عنصر (navbar, header, modal, dropdown...) */
   .yc-glass {
     background: var(--glass-bg);
     backdrop-filter: var(--glass-blur);
@@ -489,6 +511,7 @@ html {
   }
   .yc-card:hover {
     box-shadow: var(--shadow-md), var(--glass-highlight);
+    transform: translateY(-2px);
   }
 
   /* Button Primary — Navy (فاتح) / Soft Blue (مظلم) */
@@ -623,6 +646,10 @@ html {
     background: var(--glass-bg-strong);
     box-shadow: 0 0 0 3px rgb(253 110 110 / 0.20), var(--shadow-sm);
   }
+  /* للـ input حلقة تركيز خاصة — نُبطل outline العام للوحة المفاتيح */
+  .yc-input:focus-visible {
+    outline: none;
+  }
   .yc-input::placeholder {
     color: var(--text-muted);
   }
@@ -656,12 +683,13 @@ html {
     color: var(--color-accent-700);
   }
 
-  /* Table */
+  /* Table — أرقام بعرض ثابت (tabular-nums) لتنسجم المبالغ عمودياً */
   .yc-table {
     @apply w-full text-sm;
+    font-variant-numeric: tabular-nums;
   }
   .yc-table thead th {
-    @apply border-b px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider;
+    @apply border-b px-4 py-3 text-start text-xs font-semibold uppercase tracking-wider;
     color: var(--text-secondary);
     border-color: var(--border-light);
     background: var(--glass-bg-strong);
@@ -679,7 +707,7 @@ html {
     border-color: var(--border-light);
   }
 
-  /* Sidebar Item */
+  /* Sidebar Item — يُستبدل لاحقاً بـ Navbar Item (يُحتفظ به حتى نقل الـ Sidebar) */
   .yc-sidebar-item {
     @apply flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-all;
     color: var(--text-secondary);
@@ -696,6 +724,48 @@ html {
   }
   .dark .yc-sidebar-item.active {
     color: var(--color-gray-0);
+  }
+
+  /* ── Navbar (hover-reveal) — بديل الـ Sidebar ──
+     مستطيل زجاجي بشفافية متوسطة (--bg-navbar) + blur قوي.
+     الظهور/الاختفاء يُدار بـ framer-motion في المكوّن،
+     وهنا حركة hover ناعمة لكل عنصر (رفع خفيف بمرونة bounce). */
+  .yc-navbar {
+    background: var(--bg-navbar);
+    backdrop-filter: var(--glass-blur-strong);
+    -webkit-backdrop-filter: var(--glass-blur-strong);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-lg), var(--glass-highlight);
+  }
+  .yc-navbar-item {
+    @apply flex items-center gap-2.5 rounded-lg px-3.5 py-2 text-sm font-medium;
+    color: var(--text-secondary);
+    transition:
+      color var(--transition-fast),
+      background-color var(--transition-fast),
+      box-shadow var(--transition-fast),
+      transform var(--transition-bounce);
+  }
+  .yc-navbar-item:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    transform: translateY(-2px);
+  }
+  .yc-navbar-item.active {
+    background: linear-gradient(135deg, var(--color-primary-600), var(--color-primary-700));
+    color: #ffffff;
+    box-shadow: 0 4px 14px rgb(0 41 65 / 0.30), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  }
+  .dark .yc-navbar-item.active {
+    color: var(--color-gray-0);
+  }
+
+  /* Skeleton — حالة تحميل بهجوة ناعمة (يعتمد keyframes shimmer) */
+  .yc-skeleton {
+    background: linear-gradient(90deg, var(--bg-hover) 25%, var(--bg-active) 50%, var(--bg-hover) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.5s infinite;
+    border-radius: var(--radius-md);
   }
 
   /* Divider */
@@ -728,19 +798,19 @@ html {
   .yc-btn-secondary,
   .yc-input,
   .yc-table thead th,
-  .yc-theme-toggle {
+  .yc-theme-toggle,
+  .yc-navbar {
     background: var(--bg-card-solid);
   }
 }
 
-/* ── 6. RTL / LTR Support ── */
-[dir="rtl"] {
-  --space-dir-start:  var(--space-1);
-  --space-dir-end:    var(--space-1);
-}
-[dir="ltr"] {
-  --space-dir-start:  var(--space-1);
-  --space-dir-end:    var(--space-1);
+/* ── 6. RTL / LTR Support ──
+   المكوّنات تستخدم الخصائص المنطقية (text-start / ms-* / me-* / border-inline-start)
+   فتتبع الاتجاه تلقائياً في العربي والفرنسي. تعديلات RTL الخاصة:
+   - tracking-wider (تباعد الحروف) يفصل الحروف العربية المتصلة فتبدو مكسورة
+     → نُبطل التباعد الإضافي في RTL فقط (يبقى للفرنسية). */
+[dir="rtl"] .yc-table thead th {
+  letter-spacing: normal;
 }
 
 /* ── 7. Print Styles ── */
@@ -825,11 +895,13 @@ html {
   @apply h-14 w-full rounded-xl px-0 text-xl font-bold;
 }
 
-/* شاشة الآلة الحاسبة: Navy داكن دائماً في الوضعين */
+/* شاشة الآلة الحاسبة: Navy داكن دائماً في الوضعين — أرقام بعرض ثابت
+   كي لا "قفز" الأرقام أثناء الكتابة */
 .yc-calc-display {
   @apply rounded-xl p-4;
   background: linear-gradient(135deg, #001c2f, #002941);
   color: #ffffff;
   border: 1px solid rgb(182 223 237 / 0.18);
   box-shadow: var(--shadow-md), inset 0 1px 0 rgb(182 223 237 / 0.12);
+  font-variant-numeric: tabular-nums;
 }
