@@ -379,6 +379,38 @@ export const fr = {
     created: "Paiement enregistré",
     history: "Historique des paiements",
     total: "Total",
+    // ── Affectation des paiements aux contrats — couche 2 : contrats et restant ──
+    contractColumn: "Contrat",
+    progressColumn: "Échéances",
+    paidColumn: "Payé",
+    remainingColumn: "Restant",
+    noContracts: "Aucun contrat pour ce client",
+    noContractsHint: "Créez d'abord un contrat pour ce client depuis la page Contrats",
+    openMonths: "Lignes des mois",
+    pay: "Enregistrer un paiement",
+    backToContracts: "Retour aux contrats",
+    newOnItem: "Nouveau paiement sur cette ligne",
+    // ── Couche 3 : lignes mensuelles + modification du statut ──
+    monthColumn: "Mois",
+    statusEditColumn: "Modifier le statut",
+    statusUpdated: "Statut de l'échéance mis à jour",
+    monthsHint:
+      "Modifiez le statut d'un mois via « Modifier le statut » (même mécanique que la page Prélèvements), ou cliquez « Enregistrer un paiement » sur une échéance non encaissée pour la marquer payée en espèces — les rapports se mettent à jour immédiatement",
+    // ── Fenêtre de paiement avec affectation ──
+    selectItem: "Ligne (contrat)",
+    selectInstallment: "Échéance (mois de paiement)",
+    allCollected: "Toutes les échéances de ce client sont encaissées",
+    allocationHint:
+      "Le paiement sera affecté à l'échéance choisie et marquée « payé en espèces » — déduite de la dette, rapports mis à jour immédiatement — montant de l'échéance : {{amount}}",
+    generalOption: "Paiement général sans échéance",
+    generalWarning:
+      "Le paiement général est enregistré dans l'historique uniquement — il n'est pas déduit de la dette des contrats et ne change pas les chiffres des rapports. À utiliser seulement pour un encaissement général.",
+    amountMustMatch: "Le montant doit correspondre à l'échéance choisie",
+    installmentAmountLabel: "Montant de l'échéance choisie",
+    createdAllocated:
+      "Paiement enregistré et affecté à l'échéance — rapports mis à jour",
+    linkedToColumn: "Lié à",
+    unlinkedPayment: "Sans lien",
   },
 
   reports: {
