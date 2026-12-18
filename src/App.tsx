@@ -5,7 +5,7 @@
 //   1. SetupGate:    هل النظام مُهيّأ (يوجد مالك)؟ إن لا → شاشة الإعداد.
 //   2. LicenseGate:  هل الترخيص مفعّل؟ إن لا → شاشة التفعيل.
 //   3. AuthGate:     هل يوجد جلسة محفوظة؟ إن لا → /login.
-//   4. AppLayout:    الـ shell (Sidebar + Header + Outlet).
+//   4. AppLayout:    الـ shell (Navbar + Outlet).
 //
 // 🔧 تحميل الصفحات كسولًا (React.lazy) — يعادل loading.tsx في Next.js:
 // كل صفحة chunk مستقل يُحمّل عند أول تنقّل إليها، وأثناء التحميل تُعرض
