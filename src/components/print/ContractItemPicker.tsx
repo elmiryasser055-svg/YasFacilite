@@ -30,7 +30,33 @@ import type {
   ContractItem,
   Customer,
 } from "../../types";
+import { PrelevementPreview } from "./PrelevementPreview";
 
+// ============================================================
+// حالة العقد/البند — تسمية مترجمة + لون شارة موحّد
+// ============================================================
+function contractStatusLabel(
+  status: string,
+  t: (key: string) => string
+): string {
+  return status === "active"
+    ? t("contracts.statusActive")
+    : status === "completed"
+      ? t("contracts.statusCompleted")
+      : t("contracts.statusCancelled");
+}
+
+function contractStatusColor(status: string): "green" | "blue" | "red" {
+  return status === "active"
+    ? "green"
+    : status === "completed"
+      ? "blue"
+      : "red";
+}
+
+// ============================================================
+// الخطوة 2: شريط العقود + بطاقات البنود + المعاينة
+// ============================================================
 export function ContractItemPicker({
   customer,
   selectedContract,
@@ -97,15 +123,6 @@ export function ContractItemPicker({
     onSelectItem,
   ]);
 
-  const statusLabel = (status: string) =>
-    status === "active"
-      ? t("contracts.statusActive")
-      : status === "completed"
-        ? t("contracts.statusCompleted")
-        : t("contracts.statusCancelled");
-  const statusColor = (status: string): "green" | "blue" | "red" =>
-    status === "active" ? "green" : status === "completed" ? "blue" : "red";
-
   return (
     <div className="space-y-4">
       {/* شريط العقود — شارات أفقية */}
@@ -138,10 +155,10 @@ export function ContractItemPicker({
                 FP{String(c.year).slice(-2)}
                 {String(c.sequence).padStart(4, "0")}
                 <Badge
-                  color={statusColor(c.status)}
+                  color={contractStatusColor(c.status)}
                   className="font-sans"
                 >
-                  {statusLabel(c.status)}
+                  {contractStatusLabel(c.status, t)}
                 </Badge>
               </button>
             );
@@ -201,7 +218,7 @@ export function ContractItemPicker({
         {/* المعاينة — ثابتة أثناء تمرير قائمة البنود */}
         <div className="min-w-0 self-start lg:sticky lg:top-4">
           {selectedItem ? (
-            <PrelevementPreviewHost itemId={selectedItem.id} />
+            <PrelevementPreview contractItemId={selectedItem.id} />
           ) : (
             <Card>
               <CardContent>
@@ -221,20 +238,6 @@ export function ContractItemPicker({
       </div>
     </div>
   );
-}
-
-// يفصل استدعاء المعاينة عن المُصيّر الأم حتى لا تتكرر نسخة بوابة
-// الطباعة عند إعادة البناء (الطرف سينزعها عند إلغاء التركيب).
-function PrelevementPreviewHost({ itemId }: { itemId: number }) {
-  const { t } = useTranslation();
-  void t;
-  return <PrelevementPreviewLazy itemId={itemId} />;
-}
-
-// استيراد مؤجل للمعاينة — المعاينة نفسها في PrelevementPreview.tsx.
-import { PrelevementPreview } from "./PrelevementPreview";
-function PrelevementPreviewLazy({ itemId }: { itemId: number }) {
-  return <PrelevementPreview contractItemId={itemId} />;
 }
 
 // ============================================================
@@ -305,26 +308,11 @@ function ItemCard({
             <Layers className="h-3 w-3" />
             {categoryName ?? t("print.storeAccount")}
           </span>
-          <Badge color={statusColorItem(item.status)}>
-            {statusLabelItem(item.status, t)}
+          <Badge color={contractStatusColor(item.status)}>
+            {contractStatusLabel(item.status, t)}
           </Badge>
         </div>
       </button>
     </li>
   );
-}
-
-function statusColorItem(status: string): "green" | "blue" | "red" {
-  return status === "active" ? "green" : status === "completed" ? "blue" : "red";
-}
-
-function statusLabelItem(
-  status: string,
-  t: (key: string) => string
-): string {
-  return status === "active"
-    ? t("contracts.statusActive")
-    : status === "completed"
-      ? t("contracts.statusCompleted")
-      : t("contracts.statusCancelled");
 }
