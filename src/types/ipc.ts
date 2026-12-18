@@ -4,6 +4,7 @@ import type {
   LicenseStatus,
   RetourImportResult,
   InstallmentStatus,
+  ContractStatus,
 } from "./enums";
 import type {
   Store,
@@ -71,6 +72,8 @@ export const IPC_CHANNELS = {
   // payments
   PAYMENTS_CREATE: "payments:create",
   PAYMENTS_GET_BY_CUSTOMER: "payments:getByCustomer",
+  // نظرة عقود الزبون — العقود والبنود مع المتبقي وأسطر أشهر الدفع
+  PAYMENTS_GET_CUSTOMER_CONTRACTS: "payments:getCustomerContracts",
 
   // reports
   REPORTS_GET_PROFIT_REPORT: "reports:getProfitReport",
@@ -350,6 +353,61 @@ export interface CreatePaymentInput {
   paymentMethod: "cash" | "check" | "transfer" | "other";
   paymentDate: string; // ISO yyyy-mm-dd
   notes?: string;
+}
+
+// --- payments: نظرة عقود الزبون (payments:getCustomerContracts) ---
+// قواعد الحساب مطابقة للتقارير حرفيًا:
+//   المحصّل = deducted + manual_paid، استبعاد المحذوف والأصل المقسّم
+//   (status="split") — أجزاء التقسيم سطور مستقلة بمراجع FP...-N.
+export interface InstallmentOverview {
+  id: number;
+  reference: string;        // FP... أو FP...-N لأجزاء التقسيم
+  sortOrder: number;        // 1-based
+  dueDate: string;          // ISO yyyy-mm-dd
+  dueMonth: number;         // 1-12
+  dueYear: number;
+  amount: number;
+  status: InstallmentStatus;
+  splitIndex: number | null;
+  splitTotal: number | null;
+}
+export interface ContractItemOverview {
+  id: number;
+  reference: string;            // FP + YY + NNNN + suffix
+  productNameSnapshot: string;
+  sellingPrice: number;
+  amount: number;               // مبلغ القسط الشهري
+  nbrEcheance: number;
+  jourPrel: number;
+  ddebut: string;
+  dfin: string;
+  status: ContractStatus;
+  // الإجماليات من الأقساط الفعلية (نفس تعريف التقارير)
+  totalCount: number;
+  paidCount: number;
+  remainingCount: number;
+  dueAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  // أسطر أشهر الدفع — تُعرض عند اختيار البند (الطبقة الثالثة)
+  installments: InstallmentOverview[];
+}
+export interface ContractOverview {
+  id: number;
+  year: number;
+  sequence: number;
+  ref: string;              // FP + YY + NNNN
+  status: ContractStatus;
+  items: ContractItemOverview[];
+  totals: {
+    itemCount: number;
+    dueAmount: number;
+    paidAmount: number;
+    remainingAmount: number;
+  };
+}
+export interface CustomerContractsOverview {
+  contracts: ContractOverview[];
 }
 
 // --- reports ---
@@ -937,6 +995,11 @@ export interface IpcContract {
 
   "payments:create": { input: CreatePaymentInput; output: Payment };
   "payments:getByCustomer": { input: ByCustomerIdInput; output: Payment[] };
+  // نظرة عقود الزبون — العقود والبنود مع المتبقي وأسطر أشهر الدفع
+  "payments:getCustomerContracts": {
+    input: ByCustomerIdInput;
+    output: CustomerContractsOverview;
+  };
 
   "reports:getProfitReport": { input: ProfitReportInput; output: ProfitReport };
   "reports:getMonthlySummary": {

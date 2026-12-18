@@ -49,6 +49,8 @@ const ALLOWED_CHANNELS: string[] = [
   // payments
   "payments:create",
   "payments:getByCustomer",
+  // نظرة عقود الزبون — العقود والبنود مع المتبقي وأسطر أشهر الدفع
+  "payments:getCustomerContracts",
   // reports
   "reports:getProfitReport",
   "reports:getMonthlySummary",
