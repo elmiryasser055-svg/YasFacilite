@@ -13,6 +13,7 @@ import { useUiStore } from "../store/uiStore";
 import { useTheme } from "../hooks/useTheme";
 import { changeLanguage } from "../i18n";
 import { Button, Input, Label, FieldError, Card } from "../components/ui";
+import { AppLogo } from "../components/ui/AppLogo";
 import {
   fadeInUp,
   shakeVariants,
@@ -20,7 +21,6 @@ import {
   motionOrStatic,
 } from "../lib/animations";
 import type { LoginInput } from "../types";
-import imageLogo from "../../public/yasfacilite.png";
 
 const loginSchema = z.object({
   username: z.string().min(1),
@@ -95,17 +95,18 @@ export default function LoginPage() {
         animate="show"
         className="w-full max-w-md"
       >
-        {/* شعار — slide-down بتأخير طفيف */}
+        {/* شعار — slide-down بتأخير طفيف — يتبدّل تلقائيًا حسب الثيم
+            (نسخة فاتحة/مظلمة عبر مكوّن AppLogo) */}
         <motion.div
           className="mb-6 flex flex-col items-center gap-3 text-center"
           initial={reduced ? false : { opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={reduced ? { duration: 0.01 } : { duration: 0.4, delay: 0.1 }}
         >
-          <img
-            src={imageLogo}
+          <AppLogo
+            variant="full"
             alt={t("common.appName")}
-            className="h-auto w-56 max-w-full select-none"
+            className="w-56 max-w-full select-none"
             draggable={false}
           />
           <p className="text-sm text-[var(--text-muted)]">

@@ -6,7 +6,8 @@
 //   - في الوضع العادي يظهر مؤشر زجاجي صغير في منتصف أعلى الشاشة
 //     (الشعار + اسم الصفحة الحالية + سهم) — هو منطقة الـ hover.
 //   - عند التحويم فوقه ينزلق الشريط للأسفل بحركة spring ناعمة —
-//     مستطيل زجاجي بشفافية متوسطة تُرى الصفحة من خلفه.
+//     مستطيل زجاجي بشفافية متوسطة تُرى الصفحة من خلفه
+//     (الزجاجية من الصنف المشترك .yc-navbar في globals.css).
 //   - عند التحويم فوق أي عنصر: خلفية تظهر بنعومة (200ms) + الأيقونة
 //     تكبر + العنصر يرتفع ميليمترات بحركة spring — وأثناء التنقّل
 //     ينتقل مؤشر العنصر النشط (layoutId) بين العناصر بانزلاق ناعم.
@@ -31,9 +32,10 @@
 //     الضيقة (scrollbar-width: none + [&::-webkit-scrollbar]:hidden)،
 //   - تحت عرض xl تختفي كتابة العناصر وتبقى الأيقونات (title بكل
 //     عنوان) — واسم الصفحة الحالية يبقى ظاهرًا في المؤشر الصغير.
+//   - الشعار عبر مكوّن AppLogo الذي يتتبّع الثيم (نسختا فاتح/مظلم
+//     من public/) بدل صورة ثابتة.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -56,13 +58,13 @@ import { changeLanguage } from "../../i18n";
 import { ipcClient } from "../../lib/ipcClient";
 import { invalidateAllIpcQueries } from "../../hooks/useIpcQuery";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { AppLogo } from "../ui/AppLogo";
 import { cn } from "../../lib/cn";
 import type { Language } from "../../types";
 import {
   usePrefersReducedMotion,
   motionOrStatic,
 } from "../../lib/animations";
-import Logo from "../../../public/yasfacilite-col.png";
 
 // ============================================================
 // Easing — نفس منحنيات lib/animations (BezierDefinition = tuple)
@@ -221,14 +223,10 @@ export function Navbar() {
     navigate("/login", { replace: true });
   };
 
-  // ─── زجاجية متوسطة الشفافية — تُرى الصفحة من خلف الشريط بوضوح ───
-  const glassStyle: CSSProperties = {
-    background:
-      theme === "dark" ? "rgb(2 32 51 / 0.72)" : "rgb(255 255 255 / 0.62)",
-    backdropFilter: "blur(22px) saturate(170%)",
-    WebkitBackdropFilter: "blur(22px) saturate(170%)",
-    border: "1px solid var(--glass-border)",
-  };
+  // ─── الزجاجية تأتي من الصنف المشترك .yc-navbar في globals.css ───
+  //     خلفية var(--bg-navbar) بشفافية متوسطة + blur قوي + حد زجاجي،
+  //     وتتبدل تلقائيًا مع الوضع الفاتح/المظلم. الظل فقط يُمرَّر inline
+  //     لأنه يختلف بين المؤشر الصغير (md) والشريط (xl).
 
   return (
     <>
@@ -267,13 +265,10 @@ export function Navbar() {
           aria-expanded={open}
           aria-label={t("layout.appNav")}
           title={t("layout.openSidebar")}
-          className="pointer-events-auto flex h-10 items-center gap-2.5 rounded-full ps-3 pe-3.5"
-          style={{
-            ...glassStyle,
-            boxShadow: "var(--shadow-md), var(--glass-highlight)",
-          }}
+          className="yc-navbar pointer-events-auto flex h-10 items-center gap-2.5 rounded-full ps-3 pe-3.5"
+          style={{ boxShadow: "var(--shadow-md), var(--glass-highlight)" }}
         >
-          <img src={Logo} alt="YasFacilite" className="h-6 w-auto" />
+          <AppLogo variant="col" className="h-6 w-auto" />
           <span className="max-w-[180px] truncate text-sm font-semibold text-[var(--text-primary)]">
             {activeLabel}
           </span>
@@ -300,9 +295,8 @@ export function Navbar() {
               animate="show"
               exit="exit"
               aria-label={t("layout.appNav")}
-              className="pointer-events-auto mt-1.5 flex max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-[var(--radius-xl)] p-1.5 [&::-webkit-scrollbar]:hidden"
+              className="yc-navbar pointer-events-auto mt-1.5 flex max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-[var(--radius-xl)] p-1.5 [&::-webkit-scrollbar]:hidden"
               style={{
-                ...glassStyle,
                 boxShadow: "var(--shadow-xl), var(--glass-highlight)",
                 scrollbarWidth: "none",
               }}
