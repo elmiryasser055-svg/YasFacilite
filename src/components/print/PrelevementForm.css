@@ -104,6 +104,13 @@
  * الطباعة
  * النموذج يُطبع من نسخة داخل #pf-print-portal (تُلحق بـ <body>)،
  * وكل ما عداها يُخفى — بدون الاعتماد على قواعد globals.css.
+ *
+ * تنسيق مع رسالة توقيف الاقتطاع (StopPrelevementLetter.css):
+ * قاعدة الإخفاء تستثني البوابتين معًا (#pf-print-portal و
+ * .sp-print-portal) كي لا تُخفي كل قاعدة الأخرى عند توافر النموذجين
+ * في نفس المستند — البوابة النشطة واحدة فعليًا في كل وضع.
+ * (قاعدة @page landscape تبقى هنا؛ والعمودي للرسالة يُحقن ديناميكيًا
+ * في StopPrelevementPrintPortal لأن @page عالمية وآخر قاعدة تفوز.)
  * ============================================================ */
 #pf-print-portal { display: none; }
 
@@ -121,7 +128,7 @@
     height: auto !important;
     overflow: visible !important;
   }
-  body > *:not(#pf-print-portal) {
+  body > *:not(#pf-print-portal):not(.sp-print-portal) {
     display: none !important;
   }
   #pf-print-portal {

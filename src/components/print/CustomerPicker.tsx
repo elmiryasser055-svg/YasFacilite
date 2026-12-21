@@ -7,6 +7,9 @@
 //     شارات قابلة للاختيار تُمرّر categoryId إلى customers:search فيقصّ
 //     الخادم النتائج على زبائن لهم بند في الفئة المختارة.
 //   • بطاقات زبائن بدل جدول — أسرع قراءةً واختيارًا، مع ترقيم صفحات.
+//
+// ملاحظة: CategoryChip مُصدَّرة ليعيد استعمالها مُنتقي زبائن رسالة
+// توقيف الاقتطاع (StopPrelevementPicker) بنفس المظهر.
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -233,8 +236,9 @@ function CustomerCard({
 
 // ============================================================
 // شارة فئة الاقتطاع — زر فلترة دائري (شريحة)
+// مُصدَّرة ليعاد استعمالها في StopPrelevementPicker (رسالة التوقيف)
 // ============================================================
-function CategoryChip({
+export function CategoryChip({
   label,
   active,
   onClick,
