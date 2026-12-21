@@ -127,7 +127,7 @@ export function applyDocumentDir(lang: Language): void {
   if (typeof document === "undefined") return;
   const html = document.documentElement;
   html.lang = lang;
-  html.dir = lang === "rtl" ? "rtl" : "ltr";
+  html.dir = lang === "ar" ? "rtl" : "ltr";
 }
 
 // getInitialLanguage — يستخدم التفضيل المحفوظ أو الافتراضي.
