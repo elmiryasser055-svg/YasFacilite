@@ -1,4 +1,3 @@
-
 import { eq, and, isNull, ne } from "drizzle-orm";
 import { getDb } from "../../lib/db";
 import {
@@ -96,7 +95,7 @@ export async function createContractItem(
     }
 
     // 2.5 (الفئات) التحقق من الفئة إن أُرسلت
-    //     الفئة تحدد حساب CCP المُوجَّه إليه وصل الاستقطاع فقط —
+    //     الفئة تحدد حساب CCP المُوجَّه إليه الوصل فقط —
     //     تصنيف العقود بالفئات المسجلة في قاعدة البيانات. تواريخ
     //     الأقساط تتبع ddebut ولا علاقة لليوم بالفئة.
     let category: typeof categories.$inferSelect | null = null;
@@ -418,11 +417,8 @@ export async function getItemsByContract(
 // getInstallmentsByContract — دفعات (أقساط) عقد
 // ============================================================
 // كل أقساط بنود العقد مرتّبة حسب المرجع ثم رقم القسط — تُعرض في
-// صفحة العقود عند اختيار زبون ثم عقد (قسم «دفعات العقد»).
-// [تقسيم الاقتطاع] نستبعد الأصول المقسّمة (status="split") — أجزاؤها
-// تظهر مكانها كسطور مستقلة بمراجع FP...-N (نفس سلوك debits:getMonthly).
-// الربط بـ contract_items غير المحذوفة دفاعي إضافي: الأقساط تُحذف
-// cascade مع البند أصلًا.
+// صفحة العقود عند اختيار زبون ثم عقد (قسم «دفعات العقد»). الترتيب:
+// reference ثم sortOrder ثم splitIndex.
 export async function getInstallmentsByContract(
   contractId: number,
   session: Session
@@ -694,4 +690,142 @@ export function deleteCustomerContracts(
     itemsDeleted,
     installmentsDeleted,
   };
+}
+
+// ============================================================
+// stopContractDeduction — توقيف اقتطاع عقد (رسالة توقيف الاقتطاع)
+// ============================================================
+// تُستدعى من صفحة الطباعة (StopPrelevementCompose) لكل عقد مختار عند
+// طباعة رسالة توقيف الاقتطاع. العملية ذرّية في transaction واحدة:
+//   1) كل الأقساط المعلّقة (pending) غير المحذوفة للعقد تصبح «متوقفة»
+//      (stopped) — تختفي من دورة الاقتطاع الشهرية ومن تصدير ETAT
+//      BALAYAGE وتبقى في المتأخرات (الدين باقٍ). القناة آمنة لإعادة
+//      المحاولة: القسط المعلَّم مسبقًا لم يعد pending فلن يُلمس مرتين.
+//   2) العقد النشط (active) يصبح «الاقتطاع متوقف» (stopped) — هذا ما
+//      كان ينقص: بعد توقيف الاقتطاع كان العقد يواصل الظهور «نشطًا» في
+//      صفحة العقود. العقود المكتملة/الملغاة تبقى بحالتها.
+//   3) بنود العقد النشطة (active) تصبح «متوقفة» كذلك — بطاقة البند في
+//      صفحة العقود تعكس الحقيقة نفسها.
+// كل تعديل يُسجَّل في change_log (update لكل صف مُعدَّل — نفس نمط
+// debits:updateStatus). المُعاد: عدد الأقساط التي علّمت «متوقفة» فعليًا.
+export async function stopContractDeduction(
+  id: number,
+  session: Session
+): Promise<{ success: true; installmentsStopped: number }> {
+  const db = getDb();
+
+  const contract = db
+    .select()
+    .from(contracts)
+    .where(
+      and(
+        eq(contracts.id, id),
+        eq(contracts.storeId, session.storeId),
+        isNull(contracts.deletedAt)
+      )
+    )
+    .limit(1)
+    .all()[0];
+
+  if (!contract) {
+    throw new NotFoundError("العقد غير موجود.");
+  }
+
+  const now = new Date().toISOString();
+
+  return db.transaction((tx) => {
+    // 1) الأقساط المعلّقة → «متوقفة»
+    const pending = tx
+      .select()
+      .from(installments)
+      .where(
+        and(
+          eq(installments.contractId, contract.id),
+          eq(installments.storeId, session.storeId),
+          eq(installments.status, "pending"),
+          isNull(installments.deletedAt)
+        )
+      )
+      .all();
+
+    for (const inst of pending) {
+      const updated = tx
+        .update(installments)
+        .set({
+          status: "stopped",
+          updatedAt: now,
+          version: inst.version + 1,
+        })
+        .where(eq(installments.id, inst.id))
+        .returning().get();
+
+      logChange({
+        tx,
+        uuid: inst.uuid,
+        tableName: "installments",
+        operation: "update",
+        data: updated,
+        session,
+      });
+    }
+
+    // 2) العقد النشط → «الاقتطاع متوقف»
+    if (contract.status === "active") {
+      const updatedContract = tx
+        .update(contracts)
+        .set({
+          status: "stopped",
+          updatedAt: now,
+          version: contract.version + 1,
+        })
+        .where(eq(contracts.id, contract.id))
+        .returning().get();
+
+      logChange({
+        tx,
+        uuid: contract.uuid,
+        tableName: "contracts",
+        operation: "update",
+        data: updatedContract,
+        session,
+      });
+    }
+
+    // 3) بنود العقد النشطة → «متوقفة»
+    const activeItems = tx
+      .select()
+      .from(contractItems)
+      .where(
+        and(
+          eq(contractItems.contractId, contract.id),
+          eq(contractItems.storeId, session.storeId),
+          eq(contractItems.status, "active"),
+          isNull(contractItems.deletedAt)
+        )
+      )
+      .all();
+
+    for (const item of activeItems) {
+      const updatedItem = tx
+        .update(contractItems)
+        .set({
+          status: "stopped",
+          updatedAt: now,
+          version: item.version + 1,
+        })
+        .where(eq(contractItems.id, item.id))
+        .returning().get();
+
+      logChange({
+        tx,
+        uuid: item.uuid,
+        tableName: "contract_items",
+        operation: "update",
+        data: updatedItem,
+        session,
+      });
+    }
+
+    return { success: true as const, installmentsStopped: pending.length };
+  });
 }

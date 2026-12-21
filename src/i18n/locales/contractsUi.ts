@@ -12,8 +12,11 @@
 //   itemInstallments    → عنوان أقساط البند داخل بطاقة البند
 //   noItems             → حالة فارغة: عقد بلا بنود
 //   countLabel          → شارة عدد العقود في بطاقة الزبون
+//   statusStopped       → حالة العقد «الاقتطاع متوقف» (بعد توقيف الاقتطاع)
 
 export const arContractsUi = {
+  // حالة العقد «الاقتطاع متوقف» — بعد توقيف الاقتطاع من صفحة الطباعة
+  statusStopped: "الاقتطاع متوقف",
   itemsShort: "البنود",
   collectionProgress: "نسبة التحصيل",
   itemInstallments: "أقساط البند",
@@ -22,6 +25,7 @@ export const arContractsUi = {
 };
 
 export const frContractsUi = {
+  statusStopped: "Prélèvement arrêté",
   itemsShort: "Lignes",
   collectionProgress: "Taux de recouvrement",
   itemInstallments: "Échéances de la ligne",
