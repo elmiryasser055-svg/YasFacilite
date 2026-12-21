@@ -11,10 +11,11 @@
 //     (ref) ودفعه المتبقي كـ Montant mensuel (قابل للتعديل اليدوي قبل
 //     الطباعة)، وزر «تحديد كل العقود» يفعّل/يعطّل مربعات الزبون كاملة.
 //     الزبون بلا عقود مختارة يظهر صفًا يدويًا بمبلغ مُدخل يدويًا.
-//   • التعليم التلقائي: عند الطباعة تُعلَّم كل الأقساط المعلّقة (pending)
-//     لكل العقود المختارة لكل زبون كـ «متوقفة» (debits:updateStatus)
-//     فتختفي من دورة الاقتطاع الشهرية ومن تصدير ETAT BALAYAGE، مع إبطال
-//     الكاش لتتحدث شاشات الاقتطاعات والتقارير فورًا.
+//   • التعليم التلقائي: عند الطباعة تُستدعى contracts:stopDeduction لكل
+//     عقد مختار — تُعلَّم كل أقساطه المعلّقة (pending) كـ «متوقفة» فتختفي
+//     من دورة الاقتطاع الشهرية ومن تصدير ETAT BALAYAGE، ويصبح العقد
+//     وبنوده النشطة «الاقتطاع متوقف» بدل «نشط» في صفحة العقود، مع إبطال
+//     الكاش لتتحدث شاشات الاقتطاعات والعقود والتقارير فورًا.
 //   • المعاينة المصغّرة على الشاشة + نسخة الطباعة داخل .sp-print-portal
 //     (StopPrelevementPrintPortal) — الطباعة عبر window.print() مباشرة؛
 //     قواعد @media print المنسّقة مع PrelevementForm.css تُخفي كل ما
@@ -43,8 +44,7 @@ import type {
   Customer,
   ContractOverview,
   IpcResult,
-  Installment,
-  SuccessResult,
+  StopContractDeductionResult,
 } from "../../types";
 import {
   StopPrelevementLetter,
@@ -235,8 +235,8 @@ export function StopPrelevementCompose({
   );
 
   // ===== التعليم التلقائي للأقساط كـ «متوقفة» عند الطباعة =====
-  // تأكيد قبل التنفيذ (عملية تعدّل قاعدة البيانات) ثم تعليم كل الأقساط
-  // المعلّقة لكل العقود المختارة لكل زبون ثم الطباعة. التعليم قابل
+  // تأكيد قبل التنفيذ (عملية تعدّل قاعدة البيانات) ثم توقيف كل العقود
+  // المختارة لكل زبون (قناة ذرّية لكل عقد) ثم الطباعة. التوقيف قابل
   // لإعادة المحاولة بأمان: القسط المعلَّم مسبقًا لم يعد pending فلن
   // يُلمس مرتين.
   const [markConfirmOpen, setMarkConfirmOpen] = useState(false);
@@ -249,28 +249,21 @@ export function StopPrelevementCompose({
       let totalMarked = 0;
 
       for (const c of ctrl.customers) {
-        // كل العقود المختارة لهذا الزبون — عدة عقود تُعلَّم معًا
+        // كل العقود المختارة لهذا الزبون — عدة عقود تُوقَف معًا
         const contractIds = ctrl.selectedContracts[c.id] ?? [];
         let customerMarked = 0;
 
         for (const contractId of contractIds) {
-          // أقساط العقد (الأصل المقسّم مستبعد في القناة نفسها)
-          const raw = (await invoke("contracts:getInstallments", {
+          // توقيف ذرّي لعقد واحد في الـ backend (contracts:stopDeduction):
+          // كل أقساطه المعلّقة (pending) تصبح «متوقفة»، والعقد وبنوده
+          // النشطة تصبح «الاقتطاع متوقف» — كي لا يواصل العقد الظهور
+          // «نشطًا» في صفحة العقود بعد توقيف اقتطاعه. القناة آمنة لإعادة
+          // المحاولة: القسط المعلَّم مسبقًا لم يعد pending فلن يُلمس مرتين.
+          const res = (await invoke("contracts:stopDeduction", {
             id: contractId,
-          })) as IpcResult<Installment[]>;
-          const installments = unwrap(raw, "contracts:getInstallments");
-
-          // المعلَّق فقط — المقتطع/المدفوع/مثلّق حالته لا يُلمس
-          const pending = installments.filter((i) => i.status === "pending");
-
-          for (const inst of pending) {
-            const res = (await invoke("debits:updateStatus", {
-              installmentId: inst.id,
-              status: "stopped",
-            })) as IpcResult<SuccessResult>;
-            unwrap(res, "debits:updateStatus");
-            customerMarked++;
-          }
+          })) as IpcResult<StopContractDeductionResult>;
+          const out = unwrap(res, "contracts:stopDeduction");
+          customerMarked += out.installmentsStopped;
         }
 
         ctrl.setMarked(c.id, customerMarked);
@@ -606,11 +599,19 @@ function StopCustomerRow({
                         </span>
                         {ct.status !== "active" && (
                           <Badge
-                            color={ct.status === "completed" ? "blue" : "red"}
+                            color={
+                              ct.status === "stopped"
+                                ? "amber"
+                                : ct.status === "completed"
+                                  ? "blue"
+                                  : "red"
+                            }
                           >
-                            {ct.status === "completed"
-                              ? t("contracts.statusCompleted")
-                              : t("contracts.statusCancelled")}
+                            {ct.status === "stopped"
+                              ? t("contracts.statusStopped")
+                              : ct.status === "completed"
+                                ? t("contracts.statusCompleted")
+                                : t("contracts.statusCancelled")}
                           </Badge>
                         )}
                         <span className="text-xs text-[var(--text-muted)]">
