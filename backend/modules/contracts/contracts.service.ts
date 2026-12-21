@@ -1,3 +1,4 @@
+
 import { eq, and, isNull, ne } from "drizzle-orm";
 import { getDb } from "../../lib/db";
 import {
@@ -95,7 +96,7 @@ export async function createContractItem(
     }
 
     // 2.5 (الفئات) التحقق من الفئة إن أُرسلت
-    //     الفئة تحدد حساب CCP المُوجَّه إليه الوصل فقط —
+    //     الفئة تحدد حساب CCP المُوجَّه إليه وصل الاستقطاع فقط —
     //     تصنيف العقود بالفئات المسجلة في قاعدة البيانات. تواريخ
     //     الأقساط تتبع ddebut ولا علاقة لليوم بالفئة.
     let category: typeof categories.$inferSelect | null = null;
