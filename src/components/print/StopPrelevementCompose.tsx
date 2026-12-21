@@ -20,12 +20,38 @@
 //     (StopPrelevementPrintPortal) — الطباعة عبر window.print() مباشرة؛
 //     قواعد @media print المنسّقة مع PrelevementForm.css تُخفي كل ما
 //     عدا البوابة النشطة، و@page portrait تُحقن ديناميكيًا في البوابة.
+//
+// إعادة الهيكلة (تجربة المستخدم + style + animation):
+//   • شريط الأوامر العلوي أصبح ثابتًا عند التمرير (sticky + زجاج معزز)
+//     — زر الطباعة والإجمالي ظاهران دائمًا مهما طالت قائمة الزبائن،
+//     مع شرائح إحصاء أيقونية (العقود الموقوفة + إجمالي المتبقي).
+//   • تنبيه المبالغ الصفرية أصبح بلون التحذير الرسمي مع دخول متحرك.
+//   • بطاقات الزبائن تدخل بحركة stagger متدرجة داخل بطاقة الصفوف.
+//   • محرّر المبلغ (Montant mensuel) يظهر/يختفي بحركة توسيع height
+//     ناعمة عند اختيار/إزالة العقد بدل القفز المفاجئ، وكذلك الصف
+//     اليدوي للزبون بلا عقود مختارة.
+//   • المعاينة تدخل بحركة fade + slide صغيرة عند فتح الشاشة.
+//   • كل الحركات تحترم prefers-reduced-motion عبر motionOrStatic.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-hot-toast";
-import { AlertTriangle, Ban, Check, Printer, X } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import type { Variants } from "framer-motion";
+import {
+  AlertTriangle,
+  Ban,
+  Check,
+  ClipboardList,
+  Coins,
+  FileText,
+  Printer,
+  Undo2,
+  User,
+  X,
+} from "lucide-react";
+import { cn } from "../../lib/cn";
 
 import {
   Badge,
@@ -39,6 +65,12 @@ import {
 } from "../ui";
 import { invalidateAllIpcQueries, useIpcQuery } from "../../hooks";
 import { invoke, unwrap } from "../../lib/transport";
+import {
+  motionOrStatic,
+  staggerContainer,
+  staggerItem,
+  usePrefersReducedMotion,
+} from "../../lib/animations";
 import { formatDzdInt } from "../../lib/format";
 import type {
   Customer,
@@ -128,6 +160,38 @@ interface StopComposeRow {
 }
 
 // ============================================================
+// شريحة إحصاء في شريط الأوامر — أيقونة + تسمية + قيمة
+// ============================================================
+function CommandChip({
+  icon,
+  label,
+  value,
+  emphasize,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+  emphasize?: boolean;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-hover)] px-3 py-1.5 text-xs text-[var(--text-secondary)]">
+      <span className="text-[var(--color-primary-500)]">{icon}</span>
+      {label}:{" "}
+      <strong
+        className={cn(
+          "tabular-nums",
+          emphasize
+            ? "text-[var(--color-primary-700)]"
+            : "text-[var(--text-primary)]"
+        )}
+      >
+        {value}
+      </strong>
+    </span>
+  );
+}
+
+// ============================================================
 // الخطوة 2: الرسالة والطباعة
 // ============================================================
 export function StopPrelevementCompose({
@@ -136,6 +200,9 @@ export function StopPrelevementCompose({
   ctrl: StopPrelevementController;
 }) {
   const { t } = useTranslation();
+  const reduced = usePrefersReducedMotion();
+  const rowsV = motionOrStatic(staggerContainer, reduced);
+  const rowV = motionOrStatic(staggerItem, reduced);
 
   // بيانات المُرسِل — محفوظة محليًا وتُعبّأ من إعدادات المتجر عند أول استعمال
   const [header, setHeader] = useState<StopLetterHeader>(loadHeaderPrefs);
@@ -307,52 +374,70 @@ export function StopPrelevementCompose({
 
   return (
     <div className="space-y-4">
-      {/* شريط علوي: عودة + عدّاد + الإجمالي + الطباعة */}
-      <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <Button variant="ghost" size="sm" onClick={ctrl.gotoPick}>
-              {t("print.stopBack")}
+      {/* شريط الأوامر الثابت — عودة + عدّادات + الطباعة ظاهرة دائمًا */}
+      <motion.div
+        initial={reduced ? false : { opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: "easeOut" }}
+        className="sticky top-4 z-20"
+      >
+        <Card className="yc-glass-strong">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<Undo2 className="h-4 w-4" />}
+                onClick={ctrl.gotoPick}
+              >
+                {t("print.stopBack")}
+              </Button>
+              <Badge color="blue">
+                {t("print.stopSelectedCount", { count: ctrl.customers.length })}
+              </Badge>
+              <CommandChip
+                icon={<FileText className="h-3.5 w-3.5" />}
+                label={t("print.stopContractsCount")}
+                value={String(rows.filter((r) => r.contract !== null).length)}
+              />
+              <CommandChip
+                icon={<Coins className="h-3.5 w-3.5" />}
+                label={t("print.stopTotal")}
+                value={formatDzdInt(total)}
+                emphasize
+              />
+            </div>
+            <Button
+              leftIcon={<Printer className="h-4 w-4" />}
+              onClick={() => setMarkConfirmOpen(true)}
+              isLoading={marking}
+            >
+              {marking ? t("print.stopMarking") : t("print.stopPrint")}
             </Button>
-            <Badge color="blue">
-              {t("print.stopSelectedCount", { count: ctrl.customers.length })}
-            </Badge>
-            <span className="text-sm text-[var(--text-muted)]">
-              {t("print.stopContractsCount")}: {" "}
-              <strong className="tabular-nums text-[var(--text-primary)]">
-                {rows.filter((r) => r.contract !== null).length}
-              </strong>
-            </span>
-            <span className="text-sm text-[var(--text-muted)]">
-              {t("print.stopTotal")}: {" "}
-              <strong className="tabular-nums text-[var(--text-primary)]">
-                {formatDzdInt(total)}
-              </strong>
-            </span>
-          </div>
-          <Button
-            leftIcon={<Printer className="h-4 w-4" />}
-            onClick={() => setMarkConfirmOpen(true)}
-            isLoading={marking}
-          >
-            {marking ? t("print.stopMarking") : t("print.stopPrint")}
-          </Button>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      </motion.div>
 
-      {/* تنبيه مبالغ صفرية — لا يمنع الطباعة (المستخدم قد يريد التعديل ثم الطباعة) */}
+      {/* تنبيه مبالغ صفرية — لا يمنع الطباعة (المستخدم قد يريد التعديل
+          ثم الطباعة) — بلون التحذير الرسمي ودخول متحرك */}
       {zeroRows > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] px-4 py-3 text-sm text-[var(--text-secondary)]">
+        <motion.div
+          initial={reduced ? false : { opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25, ease: "easeOut" }}
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-warning-500)] bg-[var(--color-warning-50)] px-4 py-3 text-sm text-[var(--color-warning-600)]"
+        >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{t("print.stopZeroMontant")}</span>
-        </div>
+        </motion.div>
       )}
 
       {/* بيانات المُرسِل */}
       <Card>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+              <User className="h-4 w-4 text-[var(--color-primary-500)]" />
               {t("print.stopLetterInfo")}
             </h3>
             <p className="text-xs text-[var(--text-muted)]">
@@ -413,11 +498,13 @@ export function StopPrelevementCompose({
       </Card>
 
       {/* الزبائن وعقودهم — لكل زبون: اختيار متعدد للعقود المراد إيقافها
-          مع مبلغ مستقل لكل عقد (Montant mensuel في جدول الرسالة) */}
+          مع مبلغ مستقل لكل عقد (Montant mensuel في جدول الرسالة) —
+          البطاقات تدخل بحركة stagger متدرجة */}
       <Card>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+              <ClipboardList className="h-4 w-4 text-[var(--color-primary-500)]" />
               {t("print.stopRowsTitle")}
             </h3>
             <p className="text-xs text-[var(--text-muted)]">
@@ -425,22 +512,33 @@ export function StopPrelevementCompose({
             </p>
           </div>
 
-          <div className="space-y-3">
+          <motion.div
+            variants={rowsV}
+            initial="hidden"
+            animate="show"
+            className="space-y-3"
+          >
             {ctrl.customers.map((customer) => (
               <StopCustomerRow
                 key={customer.id}
                 ctrl={ctrl}
                 customer={customer}
+                itemVariants={rowV}
               />
             ))}
-          </div>
+          </motion.div>
         </CardContent>
       </Card>
 
       {/* المعاينة على الشاشة (مصغّرة) — الطباعة تتم من النسخة داخل البوابة */}
-      <div className="sp-screen-preview rounded-xl border border-[var(--border)] bg-white p-4">
+      <motion.div
+        initial={reduced ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: "easeOut" }}
+        className="sp-screen-preview rounded-xl border border-[var(--border)] bg-white p-4"
+      >
         <StopPrelevementLetter data={letterData} />
-      </div>
+      </motion.div>
 
       {/* نسخة الطباعة (مخفية على الشاشة، تظهر وحدها عند window.print()) */}
       <StopPrelevementPrintPortal data={letterData} />
@@ -464,16 +562,20 @@ export function StopPrelevementCompose({
 
 // ============================================================
 // بطاقة زبون: اسمه + عقوده كمربعات اختيار حقيقية (عدة عقود لنفس
-// الزبون تُوقَف معًا) + مبلغ مستقل لكل عقد مختار / مبلغ يدوي بلا عقود مختارة
+// الزبون تُوقَف معًا) + مبلغ مستقل لكل عقد مختار / مبلغ يدوي بلا عقود
+// مختارة — تدخل بحركة stagger، ومحرّر المبلغ يوسّع/ينكمش بنعومة
 // ============================================================
 function StopCustomerRow({
   ctrl,
   customer,
+  itemVariants,
 }: {
   ctrl: StopPrelevementController;
   customer: StopPrelevementController["customers"][number];
+  itemVariants: Variants;
 }) {
   const { t } = useTranslation();
+  const reduced = usePrefersReducedMotion();
   const overview = ctrl.overviews[customer.id];
   const contracts = overview?.contracts ?? [];
   const selectedIds = ctrl.selectedContracts[customer.id] ?? [];
@@ -485,8 +587,16 @@ function StopCustomerRow({
     contracts.length > 0 &&
     contracts.every((ct) => selectedIds.includes(ct.id));
 
+  // حركة توسيع/انكماش مشتركة لمحرّرات المبالغ
+  const expandTransition = reduced
+    ? { duration: 0.01 }
+    : { duration: 0.25, ease: "easeOut" as const };
+
   return (
-    <div className="rounded-xl border border-[var(--border)] p-3">
+    <motion.div
+      variants={itemVariants}
+      className="rounded-xl border border-[var(--border)] p-3"
+    >
       {/* سطر الزبون */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
@@ -639,28 +749,44 @@ function StopCustomerRow({
                   </label>
 
                   {/* الدفع المتبقي على العقد — Montant mensuel في جدول
-                      الرسالة، مستقل لكل عقد مختار وقابل للتعديل */}
-                  {selected && (
-                    <div className="mt-2 flex items-center justify-end gap-2 border-t border-dashed border-[var(--border)] pt-2">
-                      <span className="whitespace-nowrap text-xs text-[var(--text-muted)]">
-                        {t("print.stopMontant")}
-                      </span>
-                      <Input
-                        type="number"
-                        min={0}
-                        step={100}
-                        value={rowMontant}
-                        onChange={(e) =>
-                          ctrl.setMontant(
-                            ctMontantKey(ct.id),
-                            Math.max(0, Math.round(Number(e.target.value) || 0))
-                          )
+                      الرسالة، مستقل لكل عقد مختار وقابل للتعديل — يوسّع
+                      ويَنكمش بحركة height ناعمة عند اختيار/إزالة العقد */}
+                  <AnimatePresence initial={false}>
+                    {selected && (
+                      <motion.div
+                        initial={reduced ? false : { height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={
+                          reduced ? { opacity: 0 } : { height: 0, opacity: 0 }
                         }
-                        dir="ltr"
-                        className="w-32 text-start tabular-nums"
-                      />
-                    </div>
-                  )}
+                        transition={expandTransition}
+                        className="overflow-hidden"
+                      >
+                        <div className="mt-2 flex items-center justify-end gap-2 border-t border-dashed border-[var(--border)] pt-2">
+                          <span className="whitespace-nowrap text-xs text-[var(--text-muted)]">
+                            {t("print.stopMontant")}
+                          </span>
+                          <Input
+                            type="number"
+                            min={0}
+                            step={100}
+                            value={rowMontant}
+                            onChange={(e) =>
+                              ctrl.setMontant(
+                                ctMontantKey(ct.id),
+                                Math.max(
+                                  0,
+                                  Math.round(Number(e.target.value) || 0)
+                                )
+                              )
+                            }
+                            dir="ltr"
+                            className="w-32 text-start tabular-nums"
+                          />
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}
@@ -675,29 +801,40 @@ function StopCustomerRow({
         )}
       </div>
 
-      {/* صف يدوي — للزبون بلا عقود أو بلا عقود مختارة */}
-      {!isLoading && selectedIds.length === 0 && (
-        <div className="mt-3 flex items-center justify-end gap-2 border-t border-dashed border-[var(--border)] pt-3">
-          <span className="whitespace-nowrap text-xs text-[var(--text-muted)]">
-            {t("print.stopMontant")}
-          </span>
-          <Input
-            type="number"
-            min={0}
-            step={100}
-            value={manualMontant}
-            onChange={(e) =>
-              ctrl.setMontant(
-                cuMontantKey(customer.id),
-                Math.max(0, Math.round(Number(e.target.value) || 0))
-              )
-            }
-            dir="ltr"
-            className="w-36 text-start tabular-nums"
-          />
-        </div>
-      )}
-    </div>
+      {/* صف يدوي — للزبون بلا عقود أو بلا عقود مختارة — يوسّع/ينكمش
+          بنفس حركة محرّر مبلغ العقد */}
+      <AnimatePresence initial={false}>
+        {!isLoading && selectedIds.length === 0 && (
+          <motion.div
+            initial={reduced ? false : { height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={expandTransition}
+            className="overflow-hidden"
+          >
+            <div className="mt-3 flex items-center justify-end gap-2 border-t border-dashed border-[var(--border)] pt-3">
+              <span className="whitespace-nowrap text-xs text-[var(--text-muted)]">
+                {t("print.stopMontant")}
+              </span>
+              <Input
+                type="number"
+                min={0}
+                step={100}
+                value={manualMontant}
+                onChange={(e) =>
+                  ctrl.setMontant(
+                    cuMontantKey(customer.id),
+                    Math.max(0, Math.round(Number(e.target.value) || 0))
+                  )
+                }
+                dir="ltr"
+                className="w-36 text-start tabular-nums"
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 }
 
