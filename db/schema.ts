@@ -467,6 +467,7 @@ export const installments = sqliteTable(
         "opposition", // معارضة
         "account_closed", // حساب مغلق
         "manual_paid", // دفع نقدي بديل
+        "stopped", // متوقفة — أُوقف اقتطاعها برسالة «توقيف عملية الإقتطاع»
         "split",
       ],
     })
