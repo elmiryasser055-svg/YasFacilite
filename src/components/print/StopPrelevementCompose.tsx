@@ -1,18 +1,19 @@
 // frontend/src/components/print/StopPrelevementCompose.tsx
-// YasFacilite — توقيف الاقتطاع / الخطوة 2: اختيار العقد + الرسالة + الطباعة.
+// YasFacilite — توقيف الاقتطاع / الخطوة 2: اختيار العقود + الرسالة + الطباعة.
 //
 // مكوّن مستقل (تقسيم مكوّنات صفحة الطباعة):
 //   • بيانات المُرسِل تُعبّأ تلقائيًا من إعدادات المتجر (settings:getAll:
 //     store.name / store.ccp / store.ccpKey / store.phone / store.address)
 //     وتُحفظ محليًا (localStorage) حتى لا يعيد صاحب المحل كتابتها كل مرة.
-//   • لكل زبون مختار: قائمة عقوده (جُلبت في useStopPrelevement من
-//     payments:getCustomerContracts) ليختار «العقد المراد إيقافه» —
-//     والدفع المتبقي على العقد المختار يظهر كـ Montant mensuel في جدول
-//     الرسالة (قابل للتعديل اليدوي قبل الطباعة).
-//   • التعليم التلقائي: عند الطباعة تُعلَّم كل أقساط العقود المختارة
-//     المعلّقة (pending) كـ «متوقفة» (debits:updateStatus) فتختفي من
-//     دورة الاقتطاع الشهرية ومن تصدير ETAT BALAYAGE، مع إبطال الكاش
-//     لتتحدث شاشات الاقتطاعات والتقارير فورًا.
+//   • لكل زبون مختار: قائمة عقوده كخيارات متعددة (checkbox) — يمكن توقيف
+//     عدة عقود لنفس الزبون معًا؛ كل عقد مختار يصبح صفًا مستقلًا في جدول
+//     الرسالة برقم العقد (ref) ودفعه المتبقي كـ Montant mensuel (قابل
+//     للتعديل اليدوي قبل الطباعة). الزبون بلا عقود مختارة يظهر صفًا
+//     يدويًا بمبلغ مُدخل يدويًا.
+//   • التعليم التلقائي: عند الطباعة تُعلَّم كل الأقساط المعلّقة (pending)
+//     لكل العقود المختارة لكل زبون كـ «متوقفة» (debits:updateStatus)
+//     فتختفي من دورة الاقتطاع الشهرية ومن تصدير ETAT BALAYAGE، مع إبطال
+//     الكاش لتتحدث شاشات الاقتطاعات والتقارير فورًا.
 //   • المعاينة المصغّرة على الشاشة + نسخة الطباعة داخل .sp-print-portal
 //     (StopPrelevementPrintPortal) — الطباعة عبر window.print() مباشرة؛
 //     قواعد @media print المنسّقة مع PrelevementForm.css تُخفي كل ما
@@ -37,12 +38,19 @@ import {
 import { invalidateAllIpcQueries, useIpcQuery } from "../../hooks";
 import { invoke, unwrap } from "../../lib/transport";
 import { formatDzdInt } from "../../lib/format";
-import type { IpcResult, Installment, SuccessResult } from "../../types";
+import type {
+  Customer,
+  ContractOverview,
+  IpcResult,
+  Installment,
+  SuccessResult,
+} from "../../types";
 import {
   StopPrelevementLetter,
   StopPrelevementPrintPortal,
 } from "./StopPrelevementLetter";
 import type { StopPrelevementData } from "./StopPrelevementLetter";
+import { ctMontantKey, cuMontantKey } from "./useStopPrelevement";
 import type { StopPrelevementController } from "./useStopPrelevement";
 
 // ============================================================
@@ -108,6 +116,17 @@ function saveHeaderPrefs(h: StopLetterHeader): void {
 }
 
 // ============================================================
+// صف في جدول الرسالة — صف لكل عقد مختار (برقم العقد) + صف يدوي
+// للزبون بلا عقود مختارة
+// ============================================================
+interface StopComposeRow {
+  customer: Customer;
+  contract: ContractOverview | null;
+  key: string;    // ct:<contractId> أو cu:<customerId>
+  montant: number;
+}
+
+// ============================================================
 // الخطوة 2: الرسالة والطباعة
 // ============================================================
 export function StopPrelevementCompose({
@@ -151,15 +170,42 @@ export function StopPrelevementCompose({
   const setField = (key: keyof StopLetterHeader, value: string) =>
     setHeader((prev) => ({ ...prev, [key]: value }));
 
-  // جدول الرسالة — الحساب / المفتاح / الاسم واللقب / الدفع المتبقي (قابل للتعديل)
-  const rows = useMemo(
-    () =>
-      ctrl.customers.map((c) => ({
-        customer: c,
-        montant: Math.max(0, Math.round(ctrl.montants[c.id] ?? 0)),
-      })),
-    [ctrl.customers, ctrl.montants]
-  );
+  // صفوف جدول الرسالة — صف لكل عقد مختار لكل زبون (عدة عقود لنفس
+  // الزبون = عدة صفوف برقم العقد نفسه للزبون تتمايز بها)، بترتيب عقود
+  // الزبون في قاعدة البيانات ثم ترتيب اختيار الزبائن. الزبون بلا عقود
+  // مختارة يظهر صفًا يدويًا بمفتاح cu:.
+  const rows = useMemo(() => {
+    const out: StopComposeRow[] = [];
+
+    for (const c of ctrl.customers) {
+      const contracts = ctrl.overviews[c.id]?.contracts ?? [];
+      const selected = ctrl.selectedContracts[c.id] ?? [];
+
+      for (const ct of contracts) {
+        if (!selected.includes(ct.id)) continue;
+        out.push({
+          customer: c,
+          contract: ct,
+          key: ctMontantKey(ct.id),
+          montant:
+            ctrl.montants[ctMontantKey(ct.id)] ??
+            Math.max(0, Math.round(ct.totals.remainingAmount)),
+        });
+      }
+
+      // بلا عقود مختارة (لا عقود أصلًا أو لم يُختر شيء) — صف يدوي
+      if (selected.length === 0) {
+        out.push({
+          customer: c,
+          contract: null,
+          key: cuMontantKey(c.id),
+          montant: ctrl.montants[cuMontantKey(c.id)] ?? 0,
+        });
+      }
+    }
+
+    return out;
+  }, [ctrl.customers, ctrl.overviews, ctrl.selectedContracts, ctrl.montants]);
 
   const zeroRows = rows.filter((r) => r.montant <= 0).length;
   const total = rows.reduce((sum, r) => sum + r.montant, 0);
@@ -177,6 +223,9 @@ export function StopPrelevementCompose({
         cle: r.customer.ccpKey,
         nom: r.customer.lastName,
         prenom: r.customer.firstName,
+        // رقم العقد (FP + YY + NNNN) — يميّز صفوف عدة عقود لنفس الزبون؛
+        // الصف اليدوي بلا عقد يعرض «—» في الجدول
+        contrat: r.contract?.ref,
         montant: r.montant,
       })),
       showSignature: true,
@@ -186,8 +235,9 @@ export function StopPrelevementCompose({
 
   // ===== التعليم التلقائي للأقساط كـ «متوقفة» عند الطباعة =====
   // تأكيد قبل التنفيذ (عملية تعدّل قاعدة البيانات) ثم تعليم كل الأقساط
-  // المعلّقة للعقود المختارة ثم الطباعة. التعليم قابل لإعادة المحاولة
-  // بأمان: القسط المعلَّم مسبقًا لم يعد pending فلن يُلمس مرتين.
+  // المعلّقة لكل العقود المختارة لكل زبون ثم الطباعة. التعليم قابل
+  // لإعادة المحاولة بأمان: القسط المعلَّم مسبقًا لم يعد pending فلن
+  // يُلمس مرتين.
   const [markConfirmOpen, setMarkConfirmOpen] = useState(false);
   const [marking, setMarking] = useState(false);
 
@@ -198,26 +248,28 @@ export function StopPrelevementCompose({
       let totalMarked = 0;
 
       for (const c of ctrl.customers) {
-        const contractId = ctrl.selectedContracts[c.id];
-        if (!contractId) continue; // زبون بلا عقود — لا شيء لتعليمه
-
-        // أقساط العقد المختار (الأصل المقسّم مستبعد في القناة نفسها)
-        const raw = (await invoke("contracts:getInstallments", {
-          id: contractId,
-        })) as IpcResult<Installment[]>;
-        const installments = unwrap(raw, "contracts:getInstallments");
-
-        // المعلَّق فقط — المقتطع/المدفوع/مثلّق حالته لا يُلمس
-        const pending = installments.filter((i) => i.status === "pending");
-
+        // كل العقود المختارة لهذا الزبون — عدة عقود تُعلَّم معًا
+        const contractIds = ctrl.selectedContracts[c.id] ?? [];
         let customerMarked = 0;
-        for (const inst of pending) {
-          const res = (await invoke("debits:updateStatus", {
-            installmentId: inst.id,
-            status: "stopped",
-          })) as IpcResult<SuccessResult>;
-          unwrap(res, "debits:updateStatus");
-          customerMarked++;
+
+        for (const contractId of contractIds) {
+          // أقساط العقد (الأصل المقسّم مستبعد في القناة نفسها)
+          const raw = (await invoke("contracts:getInstallments", {
+            id: contractId,
+          })) as IpcResult<Installment[]>;
+          const installments = unwrap(raw, "contracts:getInstallments");
+
+          // المعلَّق فقط — المقتطع/المدفوع/مثلّق حالته لا يُلمس
+          const pending = installments.filter((i) => i.status === "pending");
+
+          for (const inst of pending) {
+            const res = (await invoke("debits:updateStatus", {
+              installmentId: inst.id,
+              status: "stopped",
+            })) as IpcResult<SuccessResult>;
+            unwrap(res, "debits:updateStatus");
+            customerMarked++;
+          }
         }
 
         ctrl.setMarked(c.id, customerMarked);
@@ -271,6 +323,12 @@ export function StopPrelevementCompose({
             <Badge color="blue">
               {t("print.stopSelectedCount", { count: ctrl.customers.length })}
             </Badge>
+            <span className="text-sm text-[var(--text-muted)]">
+              {t("print.stopContractsCount")}: {" "}
+              <strong className="tabular-nums text-[var(--text-primary)]">
+                {rows.filter((r) => r.contract !== null).length}
+              </strong>
+            </span>
             <span className="text-sm text-[var(--text-muted)]">
               {t("print.stopTotal")}: {" "}
               <strong className="tabular-nums text-[var(--text-primary)]">
@@ -360,7 +418,8 @@ export function StopPrelevementCompose({
         </CardContent>
       </Card>
 
-      {/* الزبائن والعقود — لكل زبون: العقد المراد إيقافه + الدفع المتبقي */}
+      {/* الزبائن وعقودهم — لكل زبون: اختيار متعدد للعقود المراد إيقافها
+          مع مبلغ مستقل لكل عقد (Montant mensuel في جدول الرسالة) */}
       <Card>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -373,12 +432,11 @@ export function StopPrelevementCompose({
           </div>
 
           <div className="space-y-3">
-            {rows.map(({ customer, montant }) => (
+            {ctrl.customers.map((customer) => (
               <StopCustomerRow
                 key={customer.id}
                 ctrl={ctrl}
                 customer={customer}
-                montant={montant}
               />
             ))}
           </div>
@@ -411,23 +469,23 @@ export function StopPrelevementCompose({
 }
 
 // ============================================================
-// صف زبون: اسمه + عقوده (اختيار العقد المراد إيقافه) + الدفع المتبقي
+// بطاقة زبون: اسمه + عقوده كخيارات متعددة (عدة عقود لنفس الزبون
+// تُوقَف معًا) + مبلغ مستقل لكل عقد مختار / مبلغ يدوي بلا عقود مختارة
 // ============================================================
 function StopCustomerRow({
   ctrl,
   customer,
-  montant,
 }: {
   ctrl: StopPrelevementController;
   customer: StopPrelevementController["customers"][number];
-  montant: number;
 }) {
   const { t } = useTranslation();
   const overview = ctrl.overviews[customer.id];
   const contracts = overview?.contracts ?? [];
-  const selectedId = ctrl.selectedContracts[customer.id];
+  const selectedIds = ctrl.selectedContracts[customer.id] ?? [];
   const isLoading = ctrl.loadingIds.includes(customer.id);
   const marked = ctrl.markedCounts[customer.id] ?? 0;
+  const manualMontant = ctrl.montants[cuMontantKey(customer.id)] ?? 0;
 
   return (
     <div className="rounded-xl border border-[var(--border)] p-3">
@@ -460,7 +518,8 @@ function StopCustomerRow({
         </div>
       </div>
 
-      {/* العقود — اختيار العقد المراد إيقاف اقتطاعه */}
+      {/* العقود — اختيار متعدد: عدة عقود لنفس الزبون تُوقَف معًا،
+          وكل عقد مختار يصبح صفًا مستقلًا في جدول الرسالة برقم العقد */}
       <div className="mt-3">
         <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
           {t("print.stopChooseContract")}
@@ -477,109 +536,148 @@ function StopCustomerRow({
           </p>
         ) : (
           <div
-            role="radiogroup"
+            role="group"
             aria-label={t("print.stopChooseContract")}
             className="space-y-2"
           >
             {contracts.map((ct) => {
-              const selected = ct.id === selectedId;
+              const selected = selectedIds.includes(ct.id);
               const monthly = ct.items
                 .filter((it) => it.status === "active")
                 .reduce((sum, it) => sum + (it.amount ?? 0), 0);
+              const rowMontant =
+                ctrl.montants[ctMontantKey(ct.id)] ??
+                Math.max(0, Math.round(ct.totals.remainingAmount));
               return (
-                <button
+                <div
                   key={ct.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => ctrl.selectContract(customer.id, ct.id)}
-                  className={cnRow(selected)}
+                  className={
+                    "rounded-lg border p-3 transition-all " +
+                    (selected
+                      ? "border-[var(--color-primary-600)] bg-[var(--color-primary-50)] shadow-[var(--shadow-sm)]"
+                      : "border-[var(--border)] hover:border-[var(--color-primary-500)] hover:bg-[var(--bg-hover)]")
+                  }
                 >
-                  <span
-                    className={
-                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 " +
-                      (selected
-                        ? "border-[var(--color-primary-600)] bg-[var(--color-primary-600)] text-white"
-                        : "border-[var(--border)] text-transparent")
-                    }
+                  {/* سطر العقد — الضغط يضيفه/يزيله من عقود التوقيف */}
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={selected}
+                    onClick={() => ctrl.toggleContract(customer.id, ct.id)}
+                    className="flex w-full items-center gap-3 text-start"
                   >
-                    <Check className="h-3 w-3" />
-                  </span>
-
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-bold tabular-nums text-[var(--text-primary)]" dir="ltr">
-                        {ct.ref}
-                      </span>
-                      {ct.status !== "active" && (
-                        <Badge
-                          color={ct.status === "completed" ? "blue" : "red"}
-                        >
-                          {ct.status === "completed"
-                            ? t("contracts.statusCompleted")
-                            : t("contracts.statusCancelled")}
-                        </Badge>
-                      )}
-                      <span className="text-xs text-[var(--text-muted)]">
-                        {t("print.itemsCount", { count: ct.totals.itemCount })}
-                      </span>
+                    <span
+                      className={
+                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 " +
+                        (selected
+                          ? "border-[var(--color-primary-600)] bg-[var(--color-primary-600)] text-white"
+                          : "border-[var(--border)] text-transparent")
+                      }
+                    >
+                      <Check className="h-3 w-3" />
                     </span>
-                    <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs text-[var(--text-muted)]">
-                      <span>
-                        {t("print.stopContractMonthly")}: {" "}
-                        <span className="tabular-nums">
-                          {formatDzdInt(monthly)}
+
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          {t("print.stopContractId")}:
+                        </span>
+                        <span className="font-mono text-sm font-bold tabular-nums text-[var(--text-primary)]" dir="ltr">
+                          {ct.ref}
+                        </span>
+                        {ct.status !== "active" && (
+                          <Badge
+                            color={ct.status === "completed" ? "blue" : "red"}
+                          >
+                            {ct.status === "completed"
+                              ? t("contracts.statusCompleted")
+                              : t("contracts.statusCancelled")}
+                          </Badge>
+                        )}
+                        <span className="text-xs text-[var(--text-muted)]">
+                          {t("print.itemsCount", { count: ct.totals.itemCount })}
+                        </span>
+                      </span>
+                      <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs text-[var(--text-muted)]">
+                        <span>
+                          {t("print.stopContractMonthly")}: {" "}
+                          <span className="tabular-nums">
+                            {formatDzdInt(monthly)}
+                          </span>
                         </span>
                       </span>
                     </span>
-                  </span>
 
-                  <span className="shrink-0 text-end">
-                    <span className="block text-[11px] text-[var(--text-muted)]">
-                      {t("print.stopContractRemaining")}
+                    <span className="shrink-0 text-end">
+                      <span className="block text-[11px] text-[var(--text-muted)]">
+                        {t("print.stopContractRemaining")}
+                      </span>
+                      <span className="block text-sm font-bold tabular-nums text-[var(--color-primary-700)]">
+                        {formatDzdInt(ct.totals.remainingAmount)}
+                      </span>
                     </span>
-                    <span className="block text-sm font-bold tabular-nums text-[var(--color-primary-700)]">
-                      {formatDzdInt(ct.totals.remainingAmount)}
-                    </span>
-                  </span>
-                </button>
+                  </button>
+
+                  {/* الدفع المتبقي على العقد — Montant mensuel في جدول
+                      الرسالة، مستقل لكل عقد مختار وقابل للتعديل */}
+                  {selected && (
+                    <div className="mt-2 flex items-center justify-end gap-2 border-t border-dashed border-[var(--border)] pt-2">
+                      <span className="whitespace-nowrap text-xs text-[var(--text-muted)]">
+                        {t("print.stopMontant")}
+                      </span>
+                      <Input
+                        type="number"
+                        min={0}
+                        step={100}
+                        value={rowMontant}
+                        onChange={(e) =>
+                          ctrl.setMontant(
+                            ctMontantKey(ct.id),
+                            Math.max(0, Math.round(Number(e.target.value) || 0))
+                          )
+                        }
+                        dir="ltr"
+                        className="w-32 text-start tabular-nums"
+                      />
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
         )}
+
+        {/* تلميح عند وجود عقود دون اختيار أيٍّ منها */}
+        {!isLoading && contracts.length > 0 && selectedIds.length === 0 && (
+          <p className="mt-2 rounded-lg bg-[var(--bg-hover)] px-3 py-2 text-xs text-[var(--text-muted)]">
+            {t("print.stopNoContractSelected")}
+          </p>
+        )}
       </div>
 
-      {/* الدفع المتبقي — Montant mensuel في جدول الرسالة */}
-      <div className="mt-3 flex items-center justify-end gap-2 border-t border-dashed border-[var(--border)] pt-3">
-        <span className="whitespace-nowrap text-xs text-[var(--text-muted)]">
-          {t("print.stopMontant")}
-        </span>
-        <Input
-          type="number"
-          min={0}
-          step={100}
-          value={montant}
-          onChange={(e) =>
-            ctrl.setMontant(
-              customer.id,
-              Math.max(0, Math.round(Number(e.target.value) || 0))
-            )
-          }
-          dir="ltr"
-          className="w-36 text-start tabular-nums"
-        />
-      </div>
+      {/* صف يدوي — للزبون بلا عقود أو بلا عقود مختارة */}
+      {!isLoading && selectedIds.length === 0 && (
+        <div className="mt-3 flex items-center justify-end gap-2 border-t border-dashed border-[var(--border)] pt-3">
+          <span className="whitespace-nowrap text-xs text-[var(--text-muted)]">
+            {t("print.stopMontant")}
+          </span>
+          <Input
+            type="number"
+            min={0}
+            step={100}
+            value={manualMontant}
+            onChange={(e) =>
+              ctrl.setMontant(
+                cuMontantKey(customer.id),
+                Math.max(0, Math.round(Number(e.target.value) || 0))
+              )
+            }
+            dir="ltr"
+            className="w-36 text-start tabular-nums"
+          />
+        </div>
+      )}
     </div>
-  );
-}
-
-// تنسيق صف العقد — مختار/غير مختار
-function cnRow(selected: boolean): string {
-  return (
-    "flex w-full items-center gap-3 rounded-lg border p-3 text-start transition-all " +
-    (selected
-      ? "border-[var(--color-primary-600)] bg-[var(--color-primary-50)] shadow-[var(--shadow-sm)]"
-      : "border-[var(--border)] hover:border-[var(--color-primary-500)] hover:bg-[var(--bg-hover)]")
   );
 }
 
