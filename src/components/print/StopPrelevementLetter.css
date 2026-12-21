@@ -1,0 +1,161 @@
+/* frontend/src/components/print/StopPrelevementLetter.css
+   رسالة توقيف الاقتطاع — A4 عمودي */
+
+.sp-page {
+  box-sizing: border-box;
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  padding: 16mm 18mm 16mm 14mm;
+  background: #fff;
+  color: #000;
+  font-family: "Traditional Arabic", "Simplified Arabic", "Amiri", "Noto Naskh Arabic", Tahoma, Arial, sans-serif;
+  font-size: 15pt;
+  line-height: 1.5;
+  direction: rtl;
+  text-align: right;
+}
+
+/* ===== أعلى الصفحة ===== */
+.sp-top {
+  display: flex;
+  justify-content: space-between; /* RTL: المرسِل يمينًا، التاريخ يسارًا */
+  align-items: flex-start;
+  margin-bottom: 8mm;
+}
+.sp-sender { font-size: 17pt; }
+.sp-date   { font-size: 16pt; white-space: nowrap; }
+
+/* ===== معلومات المرسِل ===== */
+.sp-info { margin-bottom: 8mm; }
+.sp-line { margin: 0 0 4mm; }
+.sp-num  { margin-inline-start: 2mm; unicode-bidi: isolate; }
+
+/* ===== المرسَل إليه ===== */
+.sp-dest {
+  margin: 0 0 7mm;
+  font-weight: 700;
+  font-size: 16pt;
+}
+.sp-dest-label { margin-inline-end: 1mm; }
+
+/* ===== الموضوع ===== */
+.sp-objet {
+  margin: 0 0 8mm;
+  text-align: center;
+  font-weight: 700;
+  font-size: 17pt;
+}
+.sp-objet-text {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ===== المقدمة ===== */
+.sp-intro {
+  margin: 0 0 8mm;
+  text-align: justify;
+  font-size: 15pt;
+  line-height: 1.7;
+}
+
+/* ===== الجدول ===== */
+.sp-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  direction: ltr;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11pt;
+}
+.sp-table th,
+.sp-table td {
+  border: 1px solid #000;
+  padding: 2mm 2.5mm;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.sp-table th {
+  background: #d9d9d9;
+  font-size: 13pt;
+  font-weight: 700;
+}
+.sp-table td { height: 9mm; }
+.sp-table td.sp-right { text-align: right; }
+.sp-table th:last-child { text-align: left; }
+
+.sp-col-compte  { width: 21%; }
+.sp-col-cle     { width: 9%; }
+.sp-col-nom     { width: 24%; }
+.sp-col-prenom  { width: 26%; }
+.sp-col-montant { width: 20%; }
+
+/* كرّر رأس الجدول في كل صفحة ولا تقطع الصف */
+.sp-table thead { display: table-header-group; }
+.sp-table tr    { break-inside: avoid; page-break-inside: avoid; }
+
+/* ===== الإمضاء ===== */
+.sp-signature {
+  margin-top: 14mm;
+  margin-inline-end: 10mm;
+  text-align: left;
+  font-weight: 700;
+}
+
+/* ============================================================
+   الطباعة
+   النسخة المطبوعة داخل .sp-print-portal (تُلحق بـ <body>)، وكل ما
+   عداها يُخفى. تنسيق مع PrelevementForm.css:
+   - قاعدة الإخفاء تستثني البوابتين معًا (#pf-print-portal و
+     .sp-print-portal) كي لا تُخفي كل قاعدة الأخرى عند توافر النموذجين
+     في نفس المستند — البوابة النشطة واحدة فعليًا في كل وضع.
+   - قاعدة @page للعمودي (A4 portrait) تُحقن ديناميكيًا في
+     StopPrelevementPrintPortal لأن @page عالمية: PrelevementForm.css
+     يضبط landscape للنموذج الرسمي وآخر قاعدة في ترتيب المستند تفوز.
+   ============================================================ */
+.sp-print-portal { display: none; }
+
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  /* أخفِ كل شيء ما عدا نسختي الطباعة (البوابة النشطة واحدة فقط) */
+  body > *:not(#pf-print-portal):not(.sp-print-portal) {
+    display: none !important;
+  }
+  .sp-print-portal {
+    display: block !important;
+  }
+
+  .sp-print-portal .sp-page {
+    margin: 0;
+    box-shadow: none;
+    min-height: auto;
+  }
+
+  .sp-table th {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* ---------- المعاينة على الشاشة (مصغّرة، الطباعة تبقى 100%) ---------- */
+.sp-screen-preview {
+  overflow-x: auto;
+}
+.sp-screen-preview .sp-page {
+  zoom: 0.62;
+  box-shadow: 0 0 0 1px #d4d4d8;
+}
+
+/* معاينة على الشاشة */
+@media screen {
+  .sp-page {
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+  }
+}

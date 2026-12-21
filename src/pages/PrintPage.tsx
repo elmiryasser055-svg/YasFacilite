@@ -1,47 +1,62 @@
 // frontend/src/pages/PrintPage.tsx
-// YasFacilite — صفحة طباعة نموذج DEMANDE DE PRELEVEMENT SUR COMPTE CCP (P0 #5).
+// YasFacilite — صفحة الطباعة بوضعين (تبويبان):
 //
-// هيكل جديد مقسّم إلى مكوّنات مستقلة (تجربة مستخدم أفضل):
-//   1. CustomerPicker      — الخطوة 1: بحث الزبائن + فلترة بالفئات المحفوظة
-//                            في قاعدة البيانات (categories:list) + بطاقات زبائن.
-//   2. ContractItemPicker  — الخطوة 2: شريط عقود الزبون + بطاقات البنود
-//                            مع فئة كل بند (يُختار أول عقد وأول بند تلقائيًا).
-//   3. PrelevementPreview  — الخطوة 3: معاينة النموذج + شريط الطباعة.
+//   1) نموذج الاقتطاع الرسمي — DEMANDE DE PRELEVEMENT SUR COMPTE CCP:
+//      1. CustomerPicker      — بحث الزبائن + فلترة بالفئات المحفوظة
+//                               في قاعدة البيانات (categories:list).
+//      2. ContractItemPicker  — شريط عقود الزبون + بطاقات البنود
+//                               (يُختار أول بند تلقائيًا فتظهر المعاينة).
+//      3. PrelevementPreview  — معاينة النموذج + شريط الطباعة.
 //
-// التدفّق: اختر زبونًا → اختر عقدًا (أول بند يُختار تلقائيًا فتظهر المعاينة
-// فورًا) → اطبع. النموذج مُعاد بناؤه بـ HTML/CSS مطابق للنموذج الرسمي
-// (EtatDemandePrelev1.rtf) — انظر components/print/PrelevementForm.tsx.
+//   2) رسالة توقيف الاقتطاع — طلب موجّه إلى المركز المالي الجهوي لبريد
+//      الجزائر لإيقاف اقتطاع زبائن مختارين (بحث بالاسم أو CCP):
+//      1. StopPrelevementPicker  — اختيار متعدد للزبائن + فلترة بالفئات.
+//      2. StopPrelevementCompose — بيانات الرسالة + جدول المبالغ + الطباعة.
+//
+// حالة كل وضع تبقى محفوظة عند التبديل بين التبويبين: حالة النموذج الرسمي
+// في هذه الصفحة مباشرة، وحالة رسالة التوقيف في useStopPrelevement.
 //
 // قنوات IPC:
-//   - categories:list             → شارات الفلترة + أسماء فئات البنود
-//   - customers:search            → اختيار الزبون (يدعم فلتر categoryId)
-//   - contracts:getByCustomer     → عقود الزبون
-//   - contractItems:getByContract → بنود العقد المختار
-//   - print:getPrelevementData    → بيانات النموذج الكاملة
+//   - categories:list               → شارات الفلترة (الوضعان)
+//   - customers:search              → بحث الزبائن (يدعم فلتر categoryId)
+//   - contracts:getByCustomer       → عقود الزبون (النموذج الرسمي)
+//   - contractItems:getByContract   → بنود العقد المختار
+//   - print:getPrelevementData      → بيانات النموذج الكاملة
+//   - payments:getCustomerContracts → مبالغ الاقتطاع الشهرية (رسالة التوقيف)
+//   - settings:getAll               → بيانات المُرسِل (رسالة التوقيف)
 //
-// الصلاحية: print.view (رؤية الصفحة). الطباعة نفسها لا تتطلب صلاحية إضافية
-// لأن النموذج جزء من دورة العمل الأساسية.
+// الصلاحية: print.view (رؤية الصفحة).
 //
-// الطباعة: <PrelevementPrintPortal> يُلحق نسخة الطباعة بـ <body> داخل
-// #pf-print-portal، وقواعد @media print في PrelevementForm.css تُخفي كل ما
-// عداها وتضبط @page A4 landscape. لذلك يكفي استدعاء window.print() مباشرة
-// (لا حاجة لـ class "print-mode" ولا لقواعد globals.css).
+// الطباعة: بوابتان مُلحقتان بـ <body> — #pf-print-portal (النموذج الرسمي
+// A4 landscape) و.sp-print-portal (رسالة التوقيف A4 portrait). قواعد
+// @media print المنسّقة في PrelevementForm.css وStopPrelevementLetter.css
+// تُخفي كل ما عدا البوابة النشطة (لا تداخل بين البوابتين)، و@page portrait
+// تُحقن ديناميكيًا في StopPrelevementPrintPortal. يكفي window.print().
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, CreditCard, Phone, Printer, Repeat } from "lucide-react";
+import {
+  Ban,
+  Check,
+  CreditCard,
+  FileText,
+  Phone,
+  Printer,
+  Repeat,
+} from "lucide-react";
 import { cn } from "../lib/cn";
 
 import { PageHeader } from "../components/layout/PageHeader";
-import { Button, Card, CardContent } from "../components/ui";
+import { Button, Card, CardContent, Tabs } from "../components/ui";
 import { useCan } from "../hooks";
 import type { Customer, Contract, ContractItem } from "../types";
 import { CustomerPicker } from "../components/print/CustomerPicker";
 import { ContractItemPicker } from "../components/print/ContractItemPicker";
-import { PrelevementPreview } from "../components/print/PrelevementPreview";
+import { StopPrelevementFlow } from "../components/print/StopPrelevementFlow";
+import { useStopPrelevement } from "../components/print/useStopPrelevement";
 
 // ============================================================
-// الصفحة الرئيسية — منسّق الخطوات الثلاث
+// الصفحة الرئيسية — تبويبا الوضعين
 // ============================================================
 export function PrintPage() {
   const { t } = useTranslation();
@@ -49,82 +64,108 @@ export function PrintPage() {
   // صلاحية الطباعة
   const canPrint = useCan("print.view");
 
-  // الحالة المحلية — الزبون ثم العقد ثم البند
+  // التبويب النشط: النموذج الرسمي أو رسالة توقيف الاقتطاع
+  const [mode, setMode] = useState<"form" | "stop">("form");
+
+  // حالة النموذج الرسمي — الزبون ثم العقد ثم البند
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
   const [selectedItem, setSelectedItem] = useState<ContractItem | null>(null);
 
-  // ============================================================
-  // الخطوة 1: بحث الزبائن واختيار أحدهم (قبل اختيار زبون)
-  // ============================================================
-  if (!selectedCustomer) {
-    return (
-      <div className="space-y-5">
-        <PageHeader
-          title={t("print.title")}
-          description={t("print.pageHint")}
-          icon={<Printer className="h-5 w-5" />}
-        />
-        <PrintSteps step={1} />
-        <CustomerPicker
-          canPrint={canPrint}
-          onSelect={(c) => {
-            setSelectedCustomer(c);
-            setSelectedContract(null);
-            setSelectedItem(null);
-          }}
-        />
-      </div>
-    );
-  }
+  // حالة رسالة توقيف الاقتطاع (الزبائن + المبالغ + المرحلة)
+  const stop = useStopPrelevement();
 
-  // ============================================================
-  // الخطوة 2 + 3: عقود الزبون + البنود + معاينة النموذج
-  // ============================================================
   return (
     <div className="space-y-5">
       <PageHeader
         title={t("print.title")}
-        description={t("print.stepTwoHint")}
+        description={
+          mode === "stop"
+            ? stop.phase === "pick"
+              ? t("print.stopPageHint")
+              : t("print.stopComposeHint")
+            : selectedCustomer
+              ? t("print.stepTwoHint")
+              : t("print.pageHint")
+        }
         icon={<Printer className="h-5 w-5" />}
         actions={
-          <Button
-            variant="ghost"
-            size="sm"
-            leftIcon={<Repeat className="h-4 w-4" />}
-            onClick={() => {
-              setSelectedCustomer(null);
-              setSelectedContract(null);
-              setSelectedItem(null);
-            }}
-          >
-            {t("print.changeCustomer")}
-          </Button>
+          mode === "form" && selectedCustomer ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<Repeat className="h-4 w-4" />}
+              onClick={() => {
+                setSelectedCustomer(null);
+                setSelectedContract(null);
+                setSelectedItem(null);
+              }}
+            >
+              {t("print.changeCustomer")}
+            </Button>
+          ) : undefined
         }
       />
 
-      <PrintSteps step={selectedItem ? 3 : 2} />
-
-      {/* بطاقة معلومات الزبون */}
-      <CustomerBanner customer={selectedCustomer} />
-
-      {/* شريط العقود + بطاقات البنود + المعاينة */}
-      <ContractItemPicker
-        customer={selectedCustomer}
-        selectedContract={selectedContract}
-        onSelectContract={(c) => {
-          setSelectedContract(c);
-          setSelectedItem(null); // يُختار أول بند تلقائيًا عند جلب البنود
-        }}
-        selectedItem={selectedItem}
-        onSelectItem={setSelectedItem}
+      {/* تبويبا الوضعين */}
+      <Tabs
+        value={mode}
+        onChange={(id) => setMode(id === "stop" ? "stop" : "form")}
+        items={[
+          {
+            id: "form",
+            label: t("print.modeForm"),
+            icon: <FileText className="h-4 w-4" />,
+          },
+          {
+            id: "stop",
+            label: t("print.modeStop"),
+            icon: <Ban className="h-4 w-4" />,
+          },
+        ]}
       />
+
+      {/* ===== الوضع 1: النموذج الرسمي — الخطوة 1 ===== */}
+      {mode === "form" && !selectedCustomer && (
+        <>
+          <PrintSteps step={1} />
+          <CustomerPicker
+            canPrint={canPrint}
+            onSelect={(c) => {
+              setSelectedCustomer(c);
+              setSelectedContract(null);
+              setSelectedItem(null);
+            }}
+          />
+        </>
+      )}
+
+      {/* ===== الوضع 1: النموذج الرسمي — الخطوتان 2 و 3 ===== */}
+      {mode === "form" && selectedCustomer && (
+        <>
+          <PrintSteps step={selectedItem ? 3 : 2} />
+          <CustomerBanner customer={selectedCustomer} />
+          <ContractItemPicker
+            customer={selectedCustomer}
+            selectedContract={selectedContract}
+            onSelectContract={(c) => {
+              setSelectedContract(c);
+              setSelectedItem(null); // يُختار أول بند تلقائيًا عند جلب البنود
+            }}
+            selectedItem={selectedItem}
+            onSelectItem={setSelectedItem}
+          />
+        </>
+      )}
+
+      {/* ===== الوضع 2: رسالة توقيف الاقتطاع ===== */}
+      {mode === "stop" && <StopPrelevementFlow ctrl={stop} canPrint={canPrint} />}
     </div>
   );
 }
 
 // ============================================================
-// مؤشر الخطوات: الزبون ← العقد ← الطباعة
+// مؤشر الخطوات: الزبون ← العقد ← الطباعة (النموذج الرسمي)
 // ============================================================
 function PrintSteps({ step }: { step: 1 | 2 | 3 }) {
   const { t } = useTranslation();
@@ -175,7 +216,7 @@ function PrintSteps({ step }: { step: 1 | 2 | 3 }) {
 }
 
 // ============================================================
-// بطاقة معلومات الزبون المختار (الخطوة 2/3)
+// بطاقة معلومات الزبون المختار (الخطوة 2/3 من النموذج الرسمي)
 // ============================================================
 function CustomerBanner({ customer }: { customer: Customer }) {
   const { t } = useTranslation();
