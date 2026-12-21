@@ -124,7 +124,7 @@ export const auditLog = sqliteTable(
       onDelete: "set null",
     }),
     action: text("action").notNull(), // e.g., "contract.create", "user.delete"
-    entityType: text("entity_type").notNull(), // e.g., "contract"
+    entityType: text("entity_type").notNull(), // e.g., "contract", "user"
     entityId: integer("entity_id"),
     details: text("details"), // JSON
     createdAt: text("created_at")
@@ -221,7 +221,7 @@ export const products = sqliteTable(
     name: text("name").notNull(),
     description: text("description"),
     costPrice: real("cost_price"), // سعر التكلفة — مخفي عن الـ cashier افتراضيًا
-    suggestedPrice: real("suggested_price"), // سعر البيع المقترح — السعر الفعلي في العقد
+    suggestedPrice: real("suggested_price"), // سعر البيع المقترح (السعر الفعلي في العقد)
     category: text("category"),
     serialNumber: text("serial_number"),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
@@ -369,17 +369,17 @@ export const contractItems = sqliteTable(
     productId: integer("product_id").references(() => products.id, {
       onDelete: "set null", // المنتج قد يُحذف، لكن البند يحتفظ بـ snapshot
     }),
-    // فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه وصل الاستقطاع.
+    // فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه الوصل.
     // nullable عمدًا: البنود القديمة (قبل الهجرة) تعود null → حساب المحل.
     categoryId: integer("category_id").references(() => categories.id, {
       onDelete: "set null", // الفئة قد تُحذف → البند يرجع لحساب المحل
     }),
-    // Snapshots (قيم وقت البيع)
+    // Snapshots (قيم وقت البيع — لا تتغيّر)
     productNameSnapshot: text("product_name_snapshot").notNull(),
     productCostPriceSnapshot: real("product_cost_price_snapshot"), // للأرباح
     sellingPrice: real("selling_price").notNull(), // إجمالي سعر البيع لهذا البند
     // خطة الأقساط
-    amount: real("amount").notNull(), // مبلغ القسط الشهري
+    amount: real("amount").notNull(), // مبلغ القسط الشهري (MontantVo)
     nbrEcheance: integer("nbr_echeance").notNull(), // عدد الأقساط
     jourPrel: integer("jour_prel").notNull(), // يوم الاقتطاع — مشتق من ddebut (1-31)
     ddebut: text("ddebut").notNull(), // ISO date — أول اقتطاع
@@ -459,7 +459,7 @@ export const installments = sqliteTable(
     amount: real("amount").notNull(), // مبلغ القسط (snapshot من contract_item)
     reference: text("reference").notNull(), // مرجع البند الأب
     jourPrel: integer("jour_prel").notNull(), // يوم الاقتطاع — مشتق من ddebut (1-31)
-    sortOrder: integer("sort_order").notNull(), // 1-based
+    sortOrder: integer("sort_order").notNull(), // 1-based (القسط 1 من 12)
     // تاريخ الاستحقاق
     dueDate: text("due_date").notNull(), // ISO date (e.g., "2026-10-30")
     dueMonth: integer("due_month").notNull(), // 1-12 (denormalized for filtering)
