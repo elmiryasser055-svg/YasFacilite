@@ -66,3 +66,13 @@ export const deleteContractController = requireAuth(
     )(input)
   )
 );
+
+// توقيف اقتطاع عقد (رسالة توقيف الاقتطاع في صفحة الطباعة) —
+// يتطلب contracts.update: يقلب حالة العقد والأقساط لكنه لا يحذف شيئًا
+export const stopDeductionController = requireAuth(
+  requirePermission("contracts.update", async (input, session) =>
+    withValidation(contractIdSchema, (validInput) =>
+      contractsService.stopContractDeduction(validInput.id, session)
+    )(input)
+  )
+);

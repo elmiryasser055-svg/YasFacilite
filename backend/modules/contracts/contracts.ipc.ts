@@ -39,4 +39,10 @@ export function registerContractsIpcHandlers() {
   ipcMain.handle("contracts:delete", (_e, input) =>
     withErrorHandling("contracts:delete", controller.deleteContractController)(input)
   );
+
+  // توقيف اقتطاع عقد — أقساطه المعلّقة تصبح «متوقفة» وحالته وبنوده
+  // «الاقتطاع متوقف» (رسالة توقيف الاقتطاع في صفحة الطباعة)
+  ipcMain.handle("contracts:stopDeduction", (_e, input) =>
+    withErrorHandling("contracts:stopDeduction", controller.stopDeductionController)(input)
+  );
 }

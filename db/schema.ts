@@ -124,7 +124,7 @@ export const auditLog = sqliteTable(
       onDelete: "set null",
     }),
     action: text("action").notNull(), // e.g., "contract.create", "user.delete"
-    entityType: text("entity_type").notNull(), // e.g., "contract", "user"
+    entityType: text("entity_type").notNull(), // e.g., "contract"
     entityId: integer("entity_id"),
     details: text("details"), // JSON
     createdAt: text("created_at")
@@ -221,7 +221,7 @@ export const products = sqliteTable(
     name: text("name").notNull(),
     description: text("description"),
     costPrice: real("cost_price"), // سعر التكلفة — مخفي عن الـ cashier افتراضيًا
-    suggestedPrice: real("suggested_price"), // سعر البيع المقترح (السعر الفعلي في العقد)
+    suggestedPrice: real("suggested_price"), // سعر البيع المقترح — السعر الفعلي في العقد
     category: text("category"),
     serialNumber: text("serial_number"),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
@@ -315,8 +315,11 @@ export const contracts = sqliteTable(
     // تسلسل المرجع لهذا العقد (الجزء NNNN في FP + YY + NNNN)
     year: integer("year").notNull(), // e.g., 2026
     sequence: integer("sequence").notNull(), // e.g., 90 → FP260090...
+    // "stopped" = الاقتطاع متوقف — أُوقف اقتطاع العقد برسالة «توقيف
+    // عملية الإقتطاع» (صفحة الطباعة): أقساطه المعلّقة صارت stopped،
+    // الدين باقٍ لكنه يخرج من دورة الاقتطاع ولا يظهر «نشطًا».
     status: text("status", {
-      enum: ["active", "completed", "cancelled"],
+      enum: ["active", "completed", "cancelled", "stopped"],
     })
       .notNull()
       .default("active"),
@@ -371,12 +374,12 @@ export const contractItems = sqliteTable(
     categoryId: integer("category_id").references(() => categories.id, {
       onDelete: "set null", // الفئة قد تُحذف → البند يرجع لحساب المحل
     }),
-    // Snapshots (قيم وقت البيع — لا تتغيّر)
+    // Snapshots (قيم وقت البيع)
     productNameSnapshot: text("product_name_snapshot").notNull(),
     productCostPriceSnapshot: real("product_cost_price_snapshot"), // للأرباح
     sellingPrice: real("selling_price").notNull(), // إجمالي سعر البيع لهذا البند
     // خطة الأقساط
-    amount: real("amount").notNull(), // مبلغ القسط الشهري (MontantVo)
+    amount: real("amount").notNull(), // مبلغ القسط الشهري
     nbrEcheance: integer("nbr_echeance").notNull(), // عدد الأقساط
     jourPrel: integer("jour_prel").notNull(), // يوم الاقتطاع — مشتق من ddebut (1-31)
     ddebut: text("ddebut").notNull(), // ISO date — أول اقتطاع
@@ -385,8 +388,11 @@ export const contractItems = sqliteTable(
     reference: text("reference").notNull(), // FP + YY + NNNN + suffix
     suffix: integer("suffix").notNull(), // اللاحقة (1, 2, 3...)
     // الحالة
+    // "stopped" = الاقتطاع متوقف — أُوقف اقتطاع العقد برسالة «توقيف
+    // عملية الإقتطاع» (صفحة الطباعة): أقساطه المعلّقة صارت stopped،
+    // الدين باقٍ لكنه يخرج من دورة الاقتطاع ولا يظهر «نشطًا».
     status: text("status", {
-      enum: ["active", "completed", "cancelled"],
+      enum: ["active", "completed", "cancelled", "stopped"],
     })
       .notNull()
       .default("active"),
@@ -453,7 +459,7 @@ export const installments = sqliteTable(
     amount: real("amount").notNull(), // مبلغ القسط (snapshot من contract_item)
     reference: text("reference").notNull(), // مرجع البند الأب
     jourPrel: integer("jour_prel").notNull(), // يوم الاقتطاع — مشتق من ddebut (1-31)
-    sortOrder: integer("sort_order").notNull(), // 1-based (القسط 1 من 12)
+    sortOrder: integer("sort_order").notNull(), // 1-based
     // تاريخ الاستحقاق
     dueDate: text("due_date").notNull(), // ISO date (e.g., "2026-10-30")
     dueMonth: integer("due_month").notNull(), // 1-12 (denormalized for filtering)
@@ -681,8 +687,6 @@ export const changeLog = sqliteTable(
       t.storeId,
       t.syncedAt,
     ),
-    // استعلام بـ UUID السجل (إعادة تشغيل التاريخ / استرجاع سجل كامل)
-    uuidIdx: index("change_log_uuid_idx").on(t.uuid),
     // تنظيف بالعمر (حذف entries قديمة بعد المزامنة)
     storeCreatedIdx: index("change_log_store_created_idx").on(
       t.storeId,
