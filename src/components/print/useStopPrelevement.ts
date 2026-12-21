@@ -7,7 +7,10 @@
 // مسؤولياتها:
 //   • الزبائن المختارون (اختيار متعدد) + مرحلة التدفق (اختيار ← رسالة).
 //   • عقود كل زبون (overviews): تُجلب تلقائيًا من payments:getCustomerContracts
-//     عند اختيار الزبون — ليختار المستخدم لكل زبون «العقد المراد إيقافه».
+//     (المدخل { customerId } — مخطط backend يرفض { id } ويُبتلع الخطأ
+//     صامتًا فتبقى العقود فارغة رغم وجودها) عند اختيار الزبون — ليختار
+//     المستخدم لكل زبون «العقد المراد إيقافه». فشل الجلب يُعلَن بـ toast
+//     ويُسمح بإعادة المحاولة عند إعادة اختيار الزبون.
 //   • العقد المختار لكل زبون (selectedContracts): يُختار تلقائيًا أول
 //     عقد نشط له متبقٍ، ويمكن تغييره من شاشة الرسالة.
 //   • مبالغ الرسالة (Montant mensuel): الدفع المتبقي على العقد المختار
@@ -17,11 +20,14 @@
 //     عند الطباعة (التعليم الفعلي يجري في StopPrelevementCompose).
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "react-hot-toast";
 import { invoke, unwrap } from "../../lib/transport";
 import type {
   Customer,
   CustomerContractsOverview,
   ContractOverview,
+  IpcInput,
   IpcResult,
 } from "../../types";
 
@@ -64,6 +70,7 @@ function pickDefaultContract(
 }
 
 export function useStopPrelevement(): StopPrelevementController {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<StopPrelevementPhase>("pick");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [overviews, setOverviews] = useState<
@@ -82,7 +89,8 @@ export function useStopPrelevement(): StopPrelevementController {
   const editedRef = useRef<Set<number>>(new Set());
 
   const removeCustomer = (id: number) => {
-    setCustomers(customers.filter((x) => x.id !== id));
+    // تحديث وظيفي — آمن حتى مع مرجع customers قديم من إغلاق سابق
+    setCustomers((prev) => prev.filter((x) => x.id !== id));
     fetchedRef.current.delete(id);
     editedRef.current.delete(id);
     setOverviews((prev) => {
@@ -114,7 +122,12 @@ export function useStopPrelevement(): StopPrelevementController {
       removeCustomer(c.id);
       return;
     }
-    setCustomers([...customers, c]);
+    // إضافة وظيفية مع فحص داخل الإضافة — النقرات المتتالية السريعة
+    // في الاختيار المتعدد لا تُضيف الزبون مرتين ولو كان مرجع customers
+    // في الإغلاق قديمًا (نفس دفعة rendering)
+    setCustomers((prev) =>
+      prev.some((x) => x.id === c.id) ? prev : [...prev, c]
+    );
     // مبلغ ابتدائي 0 حتى يصل الجلب — الصف يعرض مؤشر تحميل في هذه الأثناء
     setMontants((prev) => (c.id in prev ? prev : { ...prev, [c.id]: 0 }));
   };
@@ -172,9 +185,17 @@ export function useStopPrelevement(): StopPrelevementController {
           prev.includes(c.id) ? prev : [...prev, c.id]
         );
         try {
-          const raw = (await invoke("payments:getCustomerContracts", {
-            id: c.id,
-          })) as IpcResult<CustomerContractsOverview>;
+          // ⚠️ المفتاح customerId وليس id — مخطط backend
+          // (getCustomerContractsSchema) يرفض { id }، وكان خطأ التحقق
+          // يُبتلع في catch أدناه فتبقى العقود فارغة («لا توجد عقود لهذا
+          // الزبون») رغم وجودها. النوع من IpcContract يضمن الشكل عند البناء.
+          const input: IpcInput<"payments:getCustomerContracts"> = {
+            customerId: c.id,
+          };
+          const raw = (await invoke(
+            "payments:getCustomerContracts",
+            input
+          )) as IpcResult<CustomerContractsOverview>;
           const data = unwrap(raw, "payments:getCustomerContracts");
           if (cancelled) return;
 
@@ -195,8 +216,16 @@ export function useStopPrelevement(): StopPrelevementController {
             setMontants((prev) => ({ ...prev, [c.id]: defMontant }));
           }
         } catch {
-          // فشل الجلب: تبقى العقود فارغة والمبلغ 0 — قابل للتعديل اليدوي
+          // فشل الجلب يُعلَن ولا يُبتلع صامتًا — العقود تبقى فارغة والمبلغ
+          // 0 قابل للتعديل اليدوي، ويُحذف الزبون من «المُجلَب» حتى تتم
+          // إعادة المحاولة عند إزالته وإعادة اختياره.
           if (cancelled) return;
+          fetchedRef.current.delete(c.id);
+          toast.error(
+            t("print.stopFetchFailed", {
+              name: `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim(),
+            })
+          );
           if (!editedRef.current.has(c.id)) {
             setMontants((prev) => ({ ...prev, [c.id]: 0 }));
           }

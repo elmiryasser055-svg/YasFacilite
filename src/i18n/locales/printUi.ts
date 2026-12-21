@@ -45,7 +45,7 @@ export const arPrintUi = {
   stopPageHint:
     "ابحث عن الزبائن بالاسم أو حساب CCP، اخترهم، ثم اختر لكل زبون العقد المراد إيقاف اقتطاعه واطبع الرسالة",
   stopComposeHint:
-    "اختر لكل زبون العقد الموقوف — يظهر الدفع المتبقي كـ Montant mensuel في الجدول، وعند الطباعة تُعلَّم الأقساط كـ «متوقفة» تلقائيًا",
+    "اختر لكل زبون العقد الموقوف — يظهر الدفع المتبقي كـ Montant mensuel في الجدول، وعند الطباعة تُعلَّم الأقساط كـ «متوقفة» تلقائيًا",
   // ── توقيف الاقتطاع — الخطوة 1: اختيار الزبائن ──
   stopStep1Hint: "اضغط على بطاقة الزبون لإضافته أو إزالته من قائمة التوقيف",
   stopSelected: "المختارون",
@@ -53,6 +53,9 @@ export const arPrintUi = {
   stopClearAll: "إلغاء الكل",
   stopRemove: "إزالة",
   stopContinue: "متابعة إلى الرسالة",
+  // فشل جلب عقود زبون مختار — كان يُبتلع صامتًا فتبقى العقود فارغة
+  stopFetchFailed:
+    "تعذّر جلب عقود {{name}} — أزل الزبون ثم أعد اختياره للمحاولة من جديد",
   // ── توقيف الاقتطاع — الخطوة 2: اختيار العقد والرسالة ──
   stopBack: "العودة إلى اختيار الزبائن",
   stopLetterInfo: "بيانات المُرسِل",
@@ -80,10 +83,10 @@ export const arPrintUi = {
   // ── توقيف الاقتطاع — التعليم التلقائي للأقساط كـ «متوقفة» ──
   stopMarkConfirmTitle: "تعليم الأقساط كـ «متوقفة»",
   stopMarkConfirmDesc:
-    "عند الطباعة ستُعلَّم كل الأقساط المعلّقة للعقود المختارة كـ «متوقفة» تلقائيًا، فتختفي من دورة الاقتطاع الشهرية ومن ملف ETAT BALAYAGE، ويبقى المتبقي ظاهرًا في المتأخرات لحسابه يدويًا. هل تريد المتابعة؟",
+    "عند الطباعة ستُعلَّم كل الأقساط المعلّقة للعقود المختارة كـ «متوقفة» تلقائيًا، فتختفي من دورة الاقتطاع الشهرية ومن ملف ETAT BALAYAGE، ويبقى المتبقي ظاهرًا في المتأخرات لحسابه يدويًا. هل تريد المتابعة؟",
   stopMarking: "جارٍ التعليم…",
-  stopMarkedToast: "علِّم {{count}} قسط كـ «متوقفة»",
-  stopMarkedBadge: "علِّمت {{count}} قسط",
+  stopMarkedToast: "علِّم {{count}} قسط كـ «متوقفة»",
+  stopMarkedBadge: "علِّمت {{count}} قسط",
   stopMarkFailed:
     "تعذّر تعليم الأقساط — أُلغيت الطباعة. عالج السبب وأعد المحاولة (التعليم يُكمل من حيث توقف)",
 };
@@ -131,6 +134,9 @@ export const frPrintUi = {
   stopClearAll: "Tout effacer",
   stopRemove: "Retirer",
   stopContinue: "Continuer vers la lettre",
+  // Échec du chargement des contrats d'un client sélectionné — auparavant silencieux
+  stopFetchFailed:
+    "Impossible de charger les contrats de {{name}} — retirez puis resélectionnez le client pour réessayer",
   // ── Arrêt du prélèvement — étape 2 : contrat, lettre et impression ──
   stopBack: "Retour à la sélection des clients",
   stopLetterInfo: "Données de l'expéditeur",
