@@ -16,6 +16,9 @@
 //  - المستبعد دائمًا: الزبون/العقد/البند المحذوف ناعمًا (deletedAt)
 //    + البنود والعقود الملغاة (status="cancelled" — ليست عقودًا
 //    فعلية تُرسل للبنك).
+//    + البنود الموقوف اقتراطها (حالة stopped) — طلب «توقيف عملية
+//    الإقتطاع» المطبوع من صفحة الطباعة يعلّم أقساط البند المعلّقة
+//    كـ stopped، فلا يُرسل البند للبنك في BALAYAGE بعد ذلك.
 //  - الفئة اختيارية: تقصّ القائمة على البنود في تلك الفئة.
 //  - الترتيب: اللقب ثم الاسم ثم المرجع (ثبات في الملف).
 
@@ -57,7 +60,7 @@ export function collectNewCustomersBalayageRows(
 ): BalayageRow[] {
   const db = getDb();
 
-  // قراءة المحل (لـ CompteB/CLE الافتراضيين للبنود بدون فئة)
+  // قراءة المحل (لـ CompteB/CLE الافتراضيّين للبنود بدون فئة)
   const store = db
     .select()
     .from(stores)
@@ -78,6 +81,14 @@ export function collectNewCustomersBalayageRows(
     // ddebut مخزّن ISO ("YYYY-MM-DD...") — strftime يقرأه مباشرة،
     // نفس أسلوب reports.service.ts وcreatedAt سابقًا.
     sql`strftime('%Y-%m', ${contractItems.ddebut}) = ${monthKey}`,
+    // بند موقوف اقتراطه (له قسط بحالة stopped) لا يُرسل للبنك —
+    // رسالة توقيف الاقتطاع مطبوعة لعقده فتُستبعد كل بنوده.
+    sql`NOT EXISTS (
+      SELECT 1 FROM installments i
+      WHERE i.contract_item_id = ${contractItems.id}
+        AND i.status = 'stopped'
+        AND i.deleted_at IS NULL
+    )`,
   ];
 
   // الفئة الاختيارية — تقصّ القائمة على البنود في تلك الفئة.

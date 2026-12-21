@@ -1,4 +1,3 @@
-
 import { z } from "zod";
 
 // --- شاشة اقتطاعات الشهر ---
@@ -20,6 +19,7 @@ export const getMonthlyDebitsSchema = z.object({
       "opposition",
       "account_closed",
       "manual_paid",
+      "stopped",
     ])
     .optional(),
   // بحث نصي اختياري بالاسم أو حساب CCP — يُطبَّق على snapshots القسط
@@ -33,7 +33,7 @@ export const getMonthlyDebitsSchema = z.object({
 
 // --- تصدير ETAT BALAYAGE للزبائن الجدد (نفس أعمدة الملف السابق) ---
 // الشهر/السنة = شهر بدء العقود المطلوب (ddebut داخل الشهر) — وليس شهر
-// تسجيل الزبون ولا شهر استحقاق الأقساط. الفئة اختيارية: تقصّ القائمة
+// تسجيل الزبون ولا شهر استحقاق باقي الأقساط. الفئة اختيارية: تقصّ القائمة
 // على البنود في تلك الفئة.
 export const exportNewCustomersSchema = z.object({
   month: z.number().int().min(1).max(12),
@@ -49,6 +49,9 @@ export const importRetourSchema = z.object({
 // --- تحديث حالة قسط ---
 // ملاحظة: الحالة "split" (أصل مقسّم) لا تُضبط يدويًا — تُدار حصريًا
 // عبر debits:splitInstallment / debits:unsplitInstallment.
+// "stopped" (متوقفة) — تُضبط يدويًا أو تلقائيًا عند طباعة رسالة
+// «توقيف عملية الإقتطاع» من صفحة الطباعة: كل أقساط العقد المختار
+// المعلّقة (pending) تصبح stopped فتختفي من دورة الاقتطاع الشهرية.
 export const updateInstallmentStatusSchema = z.object({
   installmentId: z.number().int().positive(),
   status: z.enum([
@@ -58,6 +61,7 @@ export const updateInstallmentStatusSchema = z.object({
     "opposition",
     "account_closed",
     "manual_paid",
+    "stopped",
   ]),
 });
 

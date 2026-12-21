@@ -151,6 +151,7 @@ export async function getMonthlyDebits(
     opposition: numOf("opposition"),
     accountClosed: numOf("account_closed"),
     manualPaid: numOf("manual_paid"),
+    stopped: numOf("stopped"),
   };
 
   // سجل تشخيصي (يظهر في الطرفية عند تشغيل التطبيق): يثبت أن نسخة الخدمة

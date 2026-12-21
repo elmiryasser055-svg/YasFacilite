@@ -36,8 +36,8 @@ function todayIso(): string {
 // ============================================================
 // تعريف «المتأخر» هنا هو المرجع الموحّد الذي حاذى نفسه إليه
 // getOutstandingReport و getDelinquentCustomers في reports.service.ts:
-// كل قسط غير محصّل (pending / rejected / opposition / account_closed)
-// فات تاريخ استحقاقه — بلا أقساط محذوفة ولا split.
+// كل قسط غير محصّل (pending / rejected / opposition / account_closed /
+// stopped) فات تاريخ استحقاقه — بلا أقساط محذوفة ولا split.
 export async function getReceivablesByCustomer(
   storeId: number,
   input: ReceivablesByCustomerInput,
@@ -49,7 +49,8 @@ export async function getReceivablesByCustomer(
   const baseWhere = and(
     eq(installments.storeId, storeId),
     lt(installments.dueDate, asOf),
-    inArray(installments.status, ["pending", "rejected", "opposition", "account_closed"]),
+    // stopped مُدرجة: توقيف الاقتطاع لا يلغي الدين — يبقى في المتأخرات
+    inArray(installments.status, ["pending", "rejected", "opposition", "account_closed", "stopped"]),
     isNull(installments.deletedAt),
   );
 
