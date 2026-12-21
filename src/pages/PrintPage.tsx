@@ -1,5 +1,5 @@
 // frontend/src/pages/PrintPage.tsx
-// YasFacilite — صفحة الطباعة بوضعين (تبويبان):
+// YasFacilite — صفحة الطباعة بوضعين (تبويبان) — بعد إعادة الهيكلة:
 //
 //   1) نموذج الاقتطاع الرسمي — DEMANDE DE PRELEVEMENT SUR COMPTE CCP:
 //      1. CustomerPicker      — بحث الزبائن + فلترة بالفئات المحفوظة
@@ -12,6 +12,24 @@
 //      الجزائر لإيقاف اقتطاع زبائن مختارين (بحث بالاسم أو CCP):
 //      1. StopPrelevementPicker  — اختيار متعدد للزبائن + فلترة بالفئات.
 //      2. StopPrelevementCompose — بيانات الرسالة + جدول المبالغ + الطباعة.
+//
+// إعادة الهيكلة (تجربة المستخدم + style + animation):
+//   • بطاقة تحكم موحّدة: تبويبا الوضعين + شريط خطوات واحد PrintStepper
+//     يعمل للوضعين معًا (3 خطوات للنموذج، خطوتان للتوقيف) — كان شريط
+//     الخطوات يظهر في وضع النموذج فقط ويغيب كليًا في وضع التوقيف.
+//   • شارة عدّاد على تبويب «توقيف الاقتطاع» عند وجود زبائن مختارين —
+//     عددهم ظاهر حتى قبل الانتقال إلى التبويب.
+//   • انتقالات RTL-aware بين الخطوات والوضعين (AnimatePresence mode=wait
+//     + slideInFromEdge) — المحتوى ينزلق من جهة القراءة بدل الظهور
+//     المفاجئ، مع احترام prefers-reduced-motion.
+//   • زر «تغيير الزبون» انتقل من رأس الصفحة البعيد إلى بطاقة الزبون
+//     نفسها (CustomerBanner) — إجراء سياقي قرب السياق، مع avatar بحركة
+//     spring عند ظهوره.
+//
+// مفتاح انتقال الخطوة (stepKey) مقصود مختلف عن رقم الخطوة: اختيار البند
+// (2↔3 في النموذج) يحدّث شريط الخطوات فورًا بلا إعادة تركيب لمحتوى
+// الخطوة — إعادة التركيب تجري فقط عند الانتقالات الكبيرة (اختيار زبون،
+// تبديل وضع، تغيير مرحلة التوقيف).
 //
 // حالة كل وضع تبقى محفوظة عند التبديل بين التبويبين: حالة النموذج الرسمي
 // في هذه الصفحة مباشرة، وحالة رسالة التوقيف في useStopPrelevement.
@@ -35,34 +53,46 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Ban,
-  Check,
   CreditCard,
   FileText,
   Phone,
   Printer,
   Repeat,
 } from "lucide-react";
-import { cn } from "../lib/cn";
 
 import { PageHeader } from "../components/layout/PageHeader";
 import { Button, Card, CardContent, Tabs } from "../components/ui";
 import { useCan } from "../hooks";
+import {
+  motionOrStatic,
+  slideInFromEdge,
+  useIsRTL,
+  usePrefersReducedMotion,
+} from "../lib/animations";
 import type { Customer, Contract, ContractItem } from "../types";
 import { CustomerPicker } from "../components/print/CustomerPicker";
 import { ContractItemPicker } from "../components/print/ContractItemPicker";
 import { StopPrelevementFlow } from "../components/print/StopPrelevementFlow";
+import { PrintStepper } from "../components/print/PrintStepper";
+import type { PrintStepDef } from "../components/print/PrintStepper";
 import { useStopPrelevement } from "../components/print/useStopPrelevement";
 
 // ============================================================
-// الصفحة الرئيسية — تبويبا الوضعين
+// الصفحة الرئيسية — تبويبا الوضعين + شريط الخطوات الموحد
 // ============================================================
 export function PrintPage() {
   const { t } = useTranslation();
 
   // صلاحية الطباعة
   const canPrint = useCan("print.view");
+
+  // متغيرات الحركة — انتقال انزلاقي RTL-aware مع احترام تفضيل تقليل الحركة
+  const rtl = useIsRTL();
+  const reduced = usePrefersReducedMotion();
+  const stepV = motionOrStatic(slideInFromEdge(rtl), reduced);
 
   // التبويب النشط: النموذج الرسمي أو رسالة توقيف الاقتطاع
   const [mode, setMode] = useState<"form" | "stop">("form");
@@ -74,6 +104,38 @@ export function PrintPage() {
 
   // حالة رسالة توقيف الاقتطاع (الزبائن + المبالغ + المرحلة)
   const stop = useStopPrelevement();
+
+  // رقم الخطوة الحالية في كل وضع — يغذي شريط الخطوات الموحد
+  // (اختيار البند 2↔3 يحدّث المؤشر فورًا دون إعادة تركيب المحتوى)
+  const formStep: 1 | 2 | 3 = !selectedCustomer ? 1 : selectedItem ? 3 : 2;
+  const stopStep: 1 | 2 = stop.phase === "pick" ? 1 : 2;
+  const currentStep = mode === "form" ? formStep : stopStep;
+
+  // خطوات كل وضع — خطوات النموذج الرسمي وخطوتا رسالة التوقيف
+  const steps: PrintStepDef[] =
+    mode === "form"
+      ? [
+          { key: "customer", label: t("print.stepCustomer") },
+          { key: "contract", label: t("print.stepContract") },
+          { key: "print", label: t("print.stepPrint") },
+        ]
+      : [
+          { key: "pick", label: t("print.stopStepPick") },
+          { key: "letter", label: t("print.stopStepLetter") },
+        ];
+
+  // مفتاح الانتقال — يتغير فقط في الانتقالات الكبيرة (اختيار زبون،
+  // تبديل وضع، تغيير مرحلة التوقيف) فيشغّل حركة الانزلاق بين الشاشات
+  const stepKey =
+    mode === "form"
+      ? `form-${selectedCustomer ? "detail" : "pick"}`
+      : `stop-${stop.phase}`;
+
+  const resetCustomer = () => {
+    setSelectedCustomer(null);
+    setSelectedContract(null);
+    setSelectedItem(null);
+  };
 
   return (
     <div className="space-y-5">
@@ -89,137 +151,97 @@ export function PrintPage() {
               : t("print.pageHint")
         }
         icon={<Printer className="h-5 w-5" />}
-        actions={
-          mode === "form" && selectedCustomer ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              leftIcon={<Repeat className="h-4 w-4" />}
-              onClick={() => {
-                setSelectedCustomer(null);
+      />
+
+      {/* بطاقة التحكم — تبويبا الوضعين + شريط الخطوات الموحد */}
+      <Card>
+        <CardContent className="space-y-4">
+          <Tabs
+            value={mode}
+            onChange={(id) => setMode(id === "stop" ? "stop" : "form")}
+            items={[
+              {
+                id: "form",
+                label: t("print.modeForm"),
+                icon: <FileText className="h-4 w-4" />,
+              },
+              {
+                id: "stop",
+                label: t("print.modeStop"),
+                icon: <Ban className="h-4 w-4" />,
+                // شارة عدّاد الزبائن المختارين — ظاهرة حتى قبل فتح التبويب
+                badge:
+                  stop.customers.length > 0 ? (
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-accent-500)] px-1.5 text-[11px] font-bold text-white">
+                      {stop.customers.length}
+                    </span>
+                  ) : undefined,
+              },
+            ]}
+          />
+          <PrintStepper steps={steps} current={currentStep} />
+        </CardContent>
+      </Card>
+
+      {/* محتوى الخطوة — انتقال انزلاقي RTL-aware بين الخطوات والوضعين */}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={stepKey}
+          variants={stepV}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+        >
+          {/* ===== الوضع 1: النموذج الرسمي — الخطوة 1 ===== */}
+          {mode === "form" && !selectedCustomer && (
+            <CustomerPicker
+              canPrint={canPrint}
+              onSelect={(c) => {
+                setSelectedCustomer(c);
                 setSelectedContract(null);
-                setSelectedItem(null);
+                setSelectedItem(null); // يُختار أول بند تلقائيًا عند جلب البنود
               }}
-            >
-              {t("print.changeCustomer")}
-            </Button>
-          ) : undefined
-        }
-      />
+            />
+          )}
 
-      {/* تبويبا الوضعين */}
-      <Tabs
-        value={mode}
-        onChange={(id) => setMode(id === "stop" ? "stop" : "form")}
-        items={[
-          {
-            id: "form",
-            label: t("print.modeForm"),
-            icon: <FileText className="h-4 w-4" />,
-          },
-          {
-            id: "stop",
-            label: t("print.modeStop"),
-            icon: <Ban className="h-4 w-4" />,
-          },
-        ]}
-      />
+          {/* ===== الوضع 1: النموذج الرسمي — الخطوتان 2 و 3 ===== */}
+          {mode === "form" && selectedCustomer && (
+            <div className="space-y-4">
+              <CustomerBanner customer={selectedCustomer} onReset={resetCustomer} />
+              <ContractItemPicker
+                customer={selectedCustomer}
+                selectedContract={selectedContract}
+                onSelectContract={(c) => {
+                  setSelectedContract(c);
+                  setSelectedItem(null); // يُختار أول بند تلقائيًا عند جلب البنود
+                }}
+                selectedItem={selectedItem}
+                onSelectItem={setSelectedItem}
+              />
+            </div>
+          )}
 
-      {/* ===== الوضع 1: النموذج الرسمي — الخطوة 1 ===== */}
-      {mode === "form" && !selectedCustomer && (
-        <>
-          <PrintSteps step={1} />
-          <CustomerPicker
-            canPrint={canPrint}
-            onSelect={(c) => {
-              setSelectedCustomer(c);
-              setSelectedContract(null);
-              setSelectedItem(null);
-            }}
-          />
-        </>
-      )}
-
-      {/* ===== الوضع 1: النموذج الرسمي — الخطوتان 2 و 3 ===== */}
-      {mode === "form" && selectedCustomer && (
-        <>
-          <PrintSteps step={selectedItem ? 3 : 2} />
-          <CustomerBanner customer={selectedCustomer} />
-          <ContractItemPicker
-            customer={selectedCustomer}
-            selectedContract={selectedContract}
-            onSelectContract={(c) => {
-              setSelectedContract(c);
-              setSelectedItem(null); // يُختار أول بند تلقائيًا عند جلب البنود
-            }}
-            selectedItem={selectedItem}
-            onSelectItem={setSelectedItem}
-          />
-        </>
-      )}
-
-      {/* ===== الوضع 2: رسالة توقيف الاقتطاع ===== */}
-      {mode === "stop" && <StopPrelevementFlow ctrl={stop} canPrint={canPrint} />}
+          {/* ===== الوضع 2: رسالة توقيف الاقتطاع ===== */}
+          {mode === "stop" && <StopPrelevementFlow ctrl={stop} canPrint={canPrint} />}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
 
 // ============================================================
-// مؤشر الخطوات: الزبون ← العقد ← الطباعة (النموذج الرسمي)
-// ============================================================
-function PrintSteps({ step }: { step: 1 | 2 | 3 }) {
-  const { t } = useTranslation();
-  const steps = [
-    { n: 1, label: t("print.stepCustomer") },
-    { n: 2, label: t("print.stepContract") },
-    { n: 3, label: t("print.stepPrint") },
-  ] as const;
-
-  return (
-    <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      {steps.map((s, i) => {
-        const done = s.n < step;
-        const current = s.n === step;
-        return (
-          <li key={s.n} className="flex items-center gap-2">
-            {i > 0 && (
-              <span className="h-px w-6 bg-[var(--border)]" aria-hidden="true" />
-            )}
-            <span
-              className={cn(
-                "flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold",
-                done && "bg-[var(--color-primary-600)] text-white",
-                current &&
-                  "border-2 border-[var(--color-primary-600)] bg-[var(--color-primary-50)] text-[var(--color-primary-700)]",
-                !done &&
-                  !current &&
-                  "border border-[var(--border)] text-[var(--text-muted)]"
-              )}
-            >
-              {done ? <Check className="h-3.5 w-3.5" /> : s.n}
-            </span>
-            <span
-              className={cn(
-                "text-xs font-medium",
-                current
-                  ? "text-[var(--text-primary)]"
-                  : "text-[var(--text-muted)]"
-              )}
-            >
-              {s.label}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-// ============================================================
 // بطاقة معلومات الزبون المختار (الخطوة 2/3 من النموذج الرسمي)
+// — زر «تغيير الزبون» انتقل إلى هنا كإجراء سياقي بجانب بياناته
 // ============================================================
-function CustomerBanner({ customer }: { customer: Customer }) {
+function CustomerBanner({
+  customer,
+  onReset,
+}: {
+  customer: Customer;
+  onReset: () => void;
+}) {
   const { t } = useTranslation();
+  const reduced = usePrefersReducedMotion();
   const initials =
     `${customer.firstName?.[0] ?? ""}${customer.lastName?.[0] ?? ""}`.trim() ||
     "?";
@@ -228,9 +250,19 @@ function CustomerBanner({ customer }: { customer: Customer }) {
     <Card>
       <CardContent>
         <div className="flex flex-wrap items-center gap-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-100)] text-lg font-bold text-[var(--color-primary-700)]">
+          {/* Avatar — يدخل بحركة spring (يُعطَّل مع تقليل الحركة) */}
+          <motion.div
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--color-primary-100)] to-[var(--color-primary-200)] text-lg font-bold text-[var(--color-primary-700)] ring-2 ring-[var(--glass-border)]"
+            initial={reduced ? false : { scale: 0.5, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={
+              reduced
+                ? { duration: 0.01 }
+                : { type: "spring", stiffness: 400, damping: 22 }
+            }
+          >
             {initials}
-          </div>
+          </motion.div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-lg font-semibold text-[var(--text-primary)]">
               {customer.firstName} {customer.lastName}
@@ -248,6 +280,15 @@ function CustomerBanner({ customer }: { customer: Customer }) {
               )}
             </div>
           </div>
+          {/* إجراء سياقي — تغيير الزبون من مكانه مباشرة */}
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={<Repeat className="h-4 w-4" />}
+            onClick={onReset}
+          >
+            {t("print.changeCustomer")}
+          </Button>
         </div>
       </CardContent>
     </Card>
