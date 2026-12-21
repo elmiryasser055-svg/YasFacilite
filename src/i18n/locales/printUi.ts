@@ -12,7 +12,9 @@
 //   • ContractItemPicker: شريط عقود + بطاقات بنود مع فئة كل بند.
 //   • PrelevementPreview: معاينة النموذج وزر الطباعة.
 //   • وضع «توقيف الاقتطاع» (StopPrelevement*): تبويبا الصفحة +
-//     اختيار متعدد للزبائن + بيانات رسالة التوقيف + جدول المبالغ + الطباعة.
+//     اختيار متعدد للزبائن + اختيار العقد المراد إيقافه لكل زبون +
+//     الدفع المتبقي كـ Montant mensuel + التعليم التلقائي للأقساط
+//     كـ «متوقفة» عند الطباعة + بيانات رسالة التوقيف + الطباعة.
 
 export const arPrintUi = {
   // ── الهيكل — الخطوات والتلميحات ──
@@ -41,8 +43,9 @@ export const arPrintUi = {
   modeForm: "نموذج الاقتطاع",
   modeStop: "توقيف الاقتطاع",
   stopPageHint:
-    "ابحث عن الزبائن بالاسم أو حساب CCP، اخترهم، ثم املأ بيانات رسالة توقيف الاقتطاع واطبعها",
-  stopComposeHint: "تحقّق من بيانات الرسالة ومبالغ الاقتطاع ثم اطبع الطلب",
+    "ابحث عن الزبائن بالاسم أو حساب CCP، اخترهم، ثم اختر لكل زبون العقد المراد إيقاف اقتطاعه واطبع الرسالة",
+  stopComposeHint:
+    "اختر لكل زبون العقد الموقوف — يظهر الدفع المتبقي كـ Montant mensuel في الجدول، وعند الطباعة تُعلَّم الأقساط كـ «متوقفة» تلقائيًا",
   // ── توقيف الاقتطاع — الخطوة 1: اختيار الزبائن ──
   stopStep1Hint: "اضغط على بطاقة الزبون لإضافته أو إزالته من قائمة التوقيف",
   stopSelected: "المختارون",
@@ -50,7 +53,7 @@ export const arPrintUi = {
   stopClearAll: "إلغاء الكل",
   stopRemove: "إزالة",
   stopContinue: "متابعة إلى الرسالة",
-  // ── توقيف الاقتطاع — الخطوة 2: الرسالة والطباعة ──
+  // ── توقيف الاقتطاع — الخطوة 2: اختيار العقد والرسالة ──
   stopBack: "العودة إلى اختيار الزبائن",
   stopLetterInfo: "بيانات المُرسِل",
   stopSender: "الاسم واللقب",
@@ -61,15 +64,28 @@ export const arPrintUi = {
   stopPhone: "رقم الهاتف",
   stopCity: "المدينة",
   stopDate: "التاريخ",
-  stopRowsTitle: "الزبائن المدرجون في الجدول",
-  stopMontant: "المبلغ الشهري",
+  stopRowsTitle: "الزبائن والعقود الموقوفة",
+  stopChooseContract: "العقد المراد إيقاف اقتطاعه",
+  stopContractMonthly: "القسط الشهري",
+  stopContractRemaining: "المتبقي",
+  stopNoContracts: "لا توجد عقود لهذا الزبون — أدخل المبلغ يدويًا",
+  stopMontant: "الدفع المتبقي (Montant mensuel)",
   stopMontantHint:
-    "المبلغ محسوب تلقائيًا (مجموع أقساط البنود النشطة) — عدّله إن لزم قبل الطباعة",
+    "المبلغ = الدفع المتبقي على العقد المختار — يُحسب تلقائيًا عند تغيير العقد ويظهر في الجدول عمود Montant mensuel، ويمكن تعديله يدويًا",
   stopZeroMontant: "تنبيه: يوجد زبائن بمبلغ 0 — تحقّق من المبالغ قبل الطباعة",
-  stopTotal: "الإجمالي الشهري",
+  stopTotal: "إجمالي الدفع المتبقي",
   stopNoSelection: "لم يُختر أي زبون",
   stopPersistHint: "تُحفظ بيانات المُرسِل تلقائيًا على هذا الجهاز",
   stopPrint: "طباعة الطلب",
+  // ── توقيف الاقتطاع — التعليم التلقائي للأقساط كـ «متوقفة» ──
+  stopMarkConfirmTitle: "تعليم الأقساط كـ «متوقفة»",
+  stopMarkConfirmDesc:
+    "عند الطباعة ستُعلَّم كل الأقساط المعلّقة للعقود المختارة كـ «متوقفة» تلقائيًا، فتختفي من دورة الاقتطاع الشهرية ومن ملف ETAT BALAYAGE، ويبقى المتبقي ظاهرًا في المتأخرات لحسابه يدويًا. هل تريد المتابعة؟",
+  stopMarking: "جارٍ التعليم…",
+  stopMarkedToast: "علِّم {{count}} قسط كـ «متوقفة»",
+  stopMarkedBadge: "علِّمت {{count}} قسط",
+  stopMarkFailed:
+    "تعذّر تعليم الأقساط — أُلغيت الطباعة. عالج السبب وأعد المحاولة (التعليم يُكمل من حيث توقف)",
 };
 
 export const frPrintUi = {
@@ -104,9 +120,9 @@ export const frPrintUi = {
   modeForm: "Formulaire de prélèvement",
   modeStop: "Arrêt du prélèvement",
   stopPageHint:
-    "Recherchez les clients par nom ou compte CCP, sélectionnez-les, puis remplissez et imprimez la demande d'arrêt du prélèvement",
+    "Recherchez les clients par nom ou compte CCP, sélectionnez-les, puis choisissez pour chaque client le contrat à arrêter et imprimez la lettre",
   stopComposeHint:
-    "Vérifiez les données de la lettre et les montants, puis imprimez la demande",
+    "Choisissez le contrat arrêté pour chaque client — le reste à payer apparaît comme Montant mensuel dans le tableau, et à l'impression les échéances sont marquées « arrêtées » automatiquement",
   // ── Arrêt du prélèvement — étape 1 : sélection des clients ──
   stopStep1Hint:
     "Cliquez sur la carte d'un client pour l'ajouter ou le retirer de la liste d'arrêt",
@@ -115,7 +131,7 @@ export const frPrintUi = {
   stopClearAll: "Tout effacer",
   stopRemove: "Retirer",
   stopContinue: "Continuer vers la lettre",
-  // ── Arrêt du prélèvement — étape 2 : lettre et impression ──
+  // ── Arrêt du prélèvement — étape 2 : contrat, lettre et impression ──
   stopBack: "Retour à la sélection des clients",
   stopLetterInfo: "Données de l'expéditeur",
   stopSender: "Nom et prénom",
@@ -127,15 +143,30 @@ export const frPrintUi = {
   stopPhone: "Numéro de téléphone",
   stopCity: "Ville",
   stopDate: "Date",
-  stopRowsTitle: "Clients figurant dans le tableau",
-  stopMontant: "Montant mensuel",
+  stopRowsTitle: "Clients et contrats arrêtés",
+  stopChooseContract: "Contrat dont le prélèvement doit être arrêté",
+  stopContractMonthly: "Échéance mensuelle",
+  stopContractRemaining: "Reste à payer",
+  stopNoContracts:
+    "Aucun contrat pour ce client — saisissez le montant manuellement",
+  stopMontant: "Reste à payer (Montant mensuel)",
   stopMontantHint:
-    "Montant calculé automatiquement (somme des échéances actives) — modifiable avant impression",
+    "Montant = reste à payer du contrat sélectionné — recalculé automatiquement au changement de contrat et affiché dans la colonne Montant mensuel du tableau, modifiable avant impression",
   stopZeroMontant:
     "Attention : des clients ont un montant de 0 — vérifiez avant d'imprimer",
-  stopTotal: "Total mensuel",
+  stopTotal: "Total du reste à payer",
   stopNoSelection: "Aucun client sélectionné",
   stopPersistHint:
     "Les données de l'expéditeur sont enregistrées automatiquement sur cet appareil",
   stopPrint: "Imprimer la demande",
+  // ── Arrêt du prélèvement — marquage automatique des échéances « arrêtées » ──
+  stopMarkConfirmTitle: "Marquer les échéances comme « arrêtées »",
+  stopMarkConfirmDesc:
+    "À l'impression, toutes les échéances en attente des contrats sélectionnés seront marquées automatiquement comme « arrêtées » : elles disparaîtront du cycle mensuel de prélèvement et du fichier ETAT BALAYAGE, et le reste à payer demeure visible dans les impayés pour un recouvrement manuel. Continuer ?",
+  stopMarking: "Marquage en cours…",
+  stopMarkedToast:
+    "{{count}} échéance(s) marquée(s) comme « arrêtée »",
+  stopMarkedBadge: "{{count}} échéance(s) marquée(s)",
+  stopMarkFailed:
+    "Impossible de marquer les échéances — impression annulée. Corrigez la cause et réessayez (le marquage reprend où il s'est arrêté)",
 };

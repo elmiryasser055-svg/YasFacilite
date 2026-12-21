@@ -14,6 +14,9 @@ export type ContractStatus = "active" | "completed" | "cancelled";
 // - opposition:     معارضة
 // - account_closed: حساب مغلق
 // - manual_paid:    دفع نقدي بديل
+// - stopped:        متوقفة — أُوقف اقتطاعها برسالة «توقيف عملية الإقتطاع»
+//                   (صفحة الطباعة): تختفي من دورة الاقتطاع الشهرية ومن
+//                   تصدير ETAT BALAYAGE، وتبقى في المتأخرات (الدين باقٍ)
 // - split:          أصلي مقسّم — لا يُضبط يدويًا أبدًا؛ يُدار حصريًا عبر
 //                   debits:splitInstallment / debits:unsplitInstallment.
 //                   يختفي من شاشة الاقتطاعات/التصدير/مطابقة RETOUR (التي
@@ -25,6 +28,7 @@ export type InstallmentStatus =
   | "opposition"
   | "account_closed"
   | "manual_paid"
+  | "stopped"
   | "split";
 
 // ============================================================

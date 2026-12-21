@@ -56,11 +56,14 @@ export type Namespace = (typeof NAMESPACES)[number];
 void i18n.use(initReactI18next).init({
   resources: {
     // حزمة كل لغة + مفاتيح قسم العقود الجديدة (contractsUi) + مفاتيح
-    // قسم الطباعة الجديدة (printUi) فوق namespaces contracts و print
+    // قسم الطباعة الجديدة (printUi) + حالة القسط «متوقفة» (stopped)
+    // فوق namespaces contracts و debits و reports و print.
     ar: {
       ...flatten({
         ...ar,
         contracts: { ...ar.contracts, ...arContractsUi },
+        debits: { ...ar.debits, status: { ...ar.debits.status, stopped: "متوقفة" } },
+        reports: { ...ar.reports, status: { ...ar.reports.status, stopped: "متوقفة" } },
         print: { ...ar.print, ...arPrintUi },
       }),
     },
@@ -68,6 +71,8 @@ void i18n.use(initReactI18next).init({
       ...flatten({
         ...fr,
         contracts: { ...fr.contracts, ...frContractsUi },
+        debits: { ...fr.debits, status: { ...fr.debits.status, stopped: "Arrêtée" } },
+        reports: { ...fr.reports, status: { ...fr.reports.status, stopped: "Arrêté" } },
         print: { ...fr.print, ...frPrintUi },
       }),
     },
@@ -122,7 +127,7 @@ export function applyDocumentDir(lang: Language): void {
   if (typeof document === "undefined") return;
   const html = document.documentElement;
   html.lang = lang;
-  html.dir = lang === "ar" ? "rtl" : "ltr";
+  html.dir = lang === "rtl" ? "rtl" : "ltr";
 }
 
 // getInitialLanguage — يستخدم التفضيل المحفوظ أو الافتراضي.
