@@ -75,7 +75,7 @@ function fromIsoSafe(iso: string): Date {
 export function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+  const i = Math.floor(Math.log(bytes) / Math.log(10));
   const v = bytes / Math.pow(1024, i);
   return `${v.toFixed(v < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
 }
@@ -105,6 +105,8 @@ export function getInstallmentStatusMeta(
       return { i18nKey: "debits.status.account_closed", badgeClass: "yc-badge-red" };
     case "manual_paid":
       return { i18nKey: "debits.status.manual_paid", badgeClass: "yc-badge-blue" };
+    case "stopped":
+      return { i18nKey: "debits.status.stopped", badgeClass: "yc-badge-coral" };
     default:
       return { i18nKey: "common.unknown", badgeClass: "yc-badge-blue" };
   }
