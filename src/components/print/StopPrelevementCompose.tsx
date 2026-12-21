@@ -5,11 +5,12 @@
 //   • بيانات المُرسِل تُعبّأ تلقائيًا من إعدادات المتجر (settings:getAll:
 //     store.name / store.ccp / store.ccpKey / store.phone / store.address)
 //     وتُحفظ محليًا (localStorage) حتى لا يعيد صاحب المحل كتابتها كل مرة.
-//   • لكل زبون مختار: قائمة عقوده كخيارات متعددة (checkbox) — يمكن توقيف
-//     عدة عقود لنفس الزبون معًا؛ كل عقد مختار يصبح صفًا مستقلًا في جدول
-//     الرسالة برقم العقد (ref) ودفعه المتبقي كـ Montant mensuel (قابل
-//     للتعديل اليدوي قبل الطباعة). الزبون بلا عقود مختارة يظهر صفًا
-//     يدويًا بمبلغ مُدخل يدويًا.
+//   • لكل زبون مختار: قائمة عقوده كمربعات اختيار حقيقية (input
+//     type="checkbox" وليس radio) — يمكن توقيف عدة عقود لنفس الزبون
+//     معًا؛ كل عقد مختار يصبح صفًا مستقلًا في جدول الرسالة برقم العقد
+//     (ref) ودفعه المتبقي كـ Montant mensuel (قابل للتعديل اليدوي قبل
+//     الطباعة)، وزر «تحديد كل العقود» يفعّل/يعطّل مربعات الزبون كاملة.
+//     الزبون بلا عقود مختارة يظهر صفًا يدويًا بمبلغ مُدخل يدويًا.
 //   • التعليم التلقائي: عند الطباعة تُعلَّم كل الأقساط المعلّقة (pending)
 //     لكل العقود المختارة لكل زبون كـ «متوقفة» (debits:updateStatus)
 //     فتختفي من دورة الاقتطاع الشهرية ومن تصدير ETAT BALAYAGE، مع إبطال
@@ -469,8 +470,8 @@ export function StopPrelevementCompose({
 }
 
 // ============================================================
-// بطاقة زبون: اسمه + عقوده كخيارات متعددة (عدة عقود لنفس الزبون
-// تُوقَف معًا) + مبلغ مستقل لكل عقد مختار / مبلغ يدوي بلا عقود مختارة
+// بطاقة زبون: اسمه + عقوده كمربعات اختيار حقيقية (عدة عقود لنفس
+// الزبون تُوقَف معًا) + مبلغ مستقل لكل عقد مختار / مبلغ يدوي بلا عقود مختارة
 // ============================================================
 function StopCustomerRow({
   ctrl,
@@ -486,6 +487,10 @@ function StopCustomerRow({
   const isLoading = ctrl.loadingIds.includes(customer.id);
   const marked = ctrl.markedCounts[customer.id] ?? 0;
   const manualMontant = ctrl.montants[cuMontantKey(customer.id)] ?? 0;
+  // هل كل عقود الزبون مختارة؟ (لتبديل زر «تحديد كل العقود» ↔ «إلغاء تحديد الكل»)
+  const allSelected =
+    contracts.length > 0 &&
+    contracts.every((ct) => selectedIds.includes(ct.id));
 
   return (
     <div className="rounded-xl border border-[var(--border)] p-3">
@@ -518,12 +523,33 @@ function StopCustomerRow({
         </div>
       </div>
 
-      {/* العقود — اختيار متعدد: عدة عقود لنفس الزبون تُوقَف معًا،
-          وكل عقد مختار يصبح صفًا مستقلًا في جدول الرسالة برقم العقد */}
+      {/* العقود — مربعات اختيار حقيقية (checkbox): عدة عقود لنفس الزبون
+          تُوقَف معًا، وكل عقد مختار يصبح صفًا مستقلًا في جدول الرسالة
+          برقم العقد + زر تحديد/إلغاء كل العقود دفعة واحدة */}
       <div className="mt-3">
-        <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
-          {t("print.stopChooseContract")}
-        </p>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">
+            {t("print.stopChooseContract")}
+          </p>
+          {!isLoading && contracts.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                allSelected
+                  ? ctrl.setCustomerContracts(customer.id, [])
+                  : ctrl.setCustomerContracts(
+                      customer.id,
+                      contracts.map((ct) => ct.id)
+                    )
+              }
+              className="text-xs font-semibold text-[var(--color-primary-700)] hover:underline"
+            >
+              {allSelected
+                ? t("print.stopClearSelection")
+                : t("print.stopSelectAll")}
+            </button>
+          )}
+        </div>
 
         {isLoading ? (
           <div className="space-y-2">
@@ -558,24 +584,17 @@ function StopCustomerRow({
                       : "border-[var(--border)] hover:border-[var(--color-primary-500)] hover:bg-[var(--bg-hover)]")
                   }
                 >
-                  {/* سطر العقد — الضغط يضيفه/يزيله من عقود التوقيف */}
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={selected}
-                    onClick={() => ctrl.toggleContract(customer.id, ct.id)}
-                    className="flex w-full items-center gap-3 text-start"
-                  >
-                    <span
-                      className={
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 " +
-                        (selected
-                          ? "border-[var(--color-primary-600)] bg-[var(--color-primary-600)] text-white"
-                          : "border-[var(--border)] text-transparent")
-                      }
-                    >
-                      <Check className="h-3 w-3" />
-                    </span>
+                  {/* سطر العقد — مربع اختيار حقيقي (input type="checkbox"
+                      وليس radio): عدة مربعات تُفعَّل معًا لنفس الزبون،
+                      والضغط في أي مكان السطر يبدّل المربع */}
+                  <label className="flex w-full cursor-pointer items-center gap-3 text-start">
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => ctrl.toggleContract(customer.id, ct.id)}
+                      aria-label={`${t("print.stopContractId")}: ${ct.ref}`}
+                      className="h-5 w-5 shrink-0 cursor-pointer accent-[var(--color-primary-600)]"
+                    />
 
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
@@ -616,7 +635,7 @@ function StopCustomerRow({
                         {formatDzdInt(ct.totals.remainingAmount)}
                       </span>
                     </span>
-                  </button>
+                  </label>
 
                   {/* الدفع المتبقي على العقد — Montant mensuel في جدول
                       الرسالة، مستقل لكل عقد مختار وقابل للتعديل */}
