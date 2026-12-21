@@ -1129,9 +1129,12 @@ function InstallmentRow({ inst }: { inst: Installment }) {
 // ============================================================
 
 // شارة حالة العقد/البند
+// «متوقف» = الاقتطاع متوقف — أُوقف اقتطاع العقد برسالة توقيف الاقتطاع
+// (صفحة الطباعة): الدين باقٍ لكن العقد لم يعد نشطًا في دورة الاقتطاع.
 function ContractStatusBadge({ status }: { status: Contract["status"] }) {
   const { t } = useTranslation();
   if (status === "active") return <Badge color="green">{t("contracts.statusActive")}</Badge>;
+  if (status === "stopped") return <Badge color="amber">{t("contracts.statusStopped")}</Badge>;
   if (status === "completed") return <Badge color="blue">{t("contracts.statusCompleted")}</Badge>;
   return <Badge color="red">{t("contracts.statusCancelled")}</Badge>;
 }
@@ -1146,6 +1149,8 @@ function InstallmentStatusBadge({ status }: { status: InstallmentStatus }) {
     opposition: "coral",
     account_closed: "red",
     manual_paid: "blue",
+    // متوقفة — أُوقف اقتطاعها برسالة توقيف الاقتطاع (نفس لون صفحة الاقتطاعات)
+    stopped: "coral",
     // أصل مقسّم — لا يصل أصلًا (مُستبعد server-side) — للاتمامة فقط
     split: "blue",
   };
