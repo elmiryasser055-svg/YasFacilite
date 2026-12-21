@@ -7,8 +7,10 @@
 //
 // المفاتيح — صفحة الطباعة بعد التقسيم إلى مكوّنات:
 //   • الهيكل: خطوات (زبون ← عقد ← طباعة) + تلميحات الصفحة.
-//   • CustomerPicker: بحث + شارات فلترة بالفئات المحفوظة في قاعدة
-//     البيانات + بطاقات زبائن بدل جدول.
+//   • PrintStepper (شريط الخطوات الموحد للوضعين): خطوتا وضع التوقيف
+//     (stopStepPick / stopStepLetter).
+//   • CustomerPicker: بحث (مع clearSearch لزر المسح) + شارات فلترة
+//     بالفئات المحفوظة في قاعدة البيانات + بطاقات زبائن بدل جدول.
 //   • ContractItemPicker: شريط عقود + بطاقات بنود مع فئة كل بند.
 //   • PrelevementPreview: معاينة النموذج وزر الطباعة.
 //   • وضع «توقيف الاقتطاع» (StopPrelevement*): تبويبا الصفحة +
@@ -25,8 +27,12 @@ export const arPrintUi = {
   stepContract: "العقد",
   stepPrint: "الطباعة",
   changeCustomer: "تغيير الزبون",
+  // ── شريط الخطوات الموحد (PrintStepper) — خطوتا وضع توقيف الاقتطاع ──
+  stopStepPick: "اختيار الزبائن",
+  stopStepLetter: "الرسالة والطباعة",
   // ── الخطوة 1: البحث والفلترة بالفئات ──
   searchPlaceholder: "ابحث بالاسم أو حساب CCP أو الهاتف…",
+  clearSearch: "مسح البحث",
   filterByCategory: "الفئة",
   allCategories: "كل الفئات",
   noCustomers: "لا يوجد زبائن",
@@ -107,8 +113,12 @@ export const frPrintUi = {
   stepContract: "Contrat",
   stepPrint: "Impression",
   changeCustomer: "Changer de client",
+  // ── Barre d'étapes unifiée (PrintStepper) — étapes du mode arrêt ──
+  stopStepPick: "Sélection des clients",
+  stopStepLetter: "Lettre et impression",
   // ── Étape 1 : recherche et filtrage par catégories ──
   searchPlaceholder: "Rechercher par nom, compte CCP ou téléphone…",
+  clearSearch: "Effacer la recherche",
   filterByCategory: "Catégorie",
   allCategories: "Toutes les catégories",
   noCustomers: "Aucun client",
