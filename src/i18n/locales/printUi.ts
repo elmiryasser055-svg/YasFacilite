@@ -76,6 +76,8 @@ export const arPrintUi = {
   stopContractRemaining: "المتبقي",
   stopNoContracts: "لا توجد عقود لهذا الزبون — أدخل المبلغ يدويًا",
   stopNoContractSelected: "لم يُختر أي عقد — أدخل المبلغ يدويًا ليظهر صفًا مستقلًا",
+  stopSelectAll: "تحديد كل العقود",
+  stopClearSelection: "إلغاء تحديد الكل",
   stopMontant: "الدفع المتبقي (Montant mensuel)",
   stopMontantHint:
     "لكل عقد مختار صف مستقل في الجدول برقمه — المبلغ = الدفع المتبقي على العقد ويُحسب تلقائيًا عند الاختيار، ويمكن تعديله يدويًا قبل الطباعة",
@@ -164,6 +166,8 @@ export const frPrintUi = {
     "Aucun contrat pour ce client — saisissez le montant manuellement",
   stopNoContractSelected:
     "Aucun contrat sélectionné — saisissez le montant manuellement pour créer une ligne",
+  stopSelectAll: "Tout sélectionner",
+  stopClearSelection: "Tout désélectionner",
   stopMontant: "Reste à payer (Montant mensuel)",
   stopMontantHint:
     "Chaque contrat sélectionné a sa propre ligne avec son numéro dans le tableau — montant = reste à payer du contrat, calculé automatiquement à la sélection et modifiable avant impression",

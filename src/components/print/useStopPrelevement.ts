@@ -15,7 +15,8 @@
 //     عقود لنفس الزبون تُوقَف معًا، وكل عقد مختار يصبح صفًا مستقلًا في
 //     جدول الرسالة برقم العقد (ref) ودفعه المتبقي. يُختار تلقائيًا العقد
 //     الافتراضي (أول عقد نشط له متبقٍ) ويمكن إضافة/إزالة عقود أخرى من
-//     شاشة الرسالة.
+//     شاشة الرسالة (مربعات اختيار checkbox حقيقية + زر «تحديد كل العقود»
+//     عبر setCustomerContracts).
 //   • مبالغ الرسالة (Montant mensuel): الدفع المتبقي لكل عقد مختار
 //     (totals.remainingAmount) — بمفتاح ct:<contractId>؛ وللزبون بلا
 //     عقود مختارة صف يدوي بمفتاح cu:<customerId>. المبالغ تُهيَّأ عند
@@ -58,6 +59,7 @@ export interface StopPrelevementController {
   clearCustomers: () => void;
   setMontant: (key: string, value: number) => void;
   toggleContract: (customerId: number, contractId: number) => void;
+  setCustomerContracts: (customerId: number, contractIds: number[]) => void;
   setMarked: (customerId: number, count: number) => void;
   gotoCompose: () => void;
   gotoPick: () => void;
@@ -182,7 +184,7 @@ export function useStopPrelevement(): StopPrelevementController {
   // عدة عقود لنفس الزبون تُوقَف معًا وكل عقد يصبح صفًا مستقلًا في جدول
   // الرسالة. عند الإضافة يُهيَّأ مبلغ الصف من الدفع المتبقي على العقد —
   // مرة واحدة فقط فلا يُكتب فوق تعديل يدوي سابق عند إعادة الاختيار
-  // (الإزالة تحتفظ بالمبلغ المعدَّل حتى لو أُعيد اختيار العقد).
+  // (الإزالة تحتفظ بالمبلغ المعدّل حتى لو أُعيد اختيار العقد).
   const toggleContract = (customerId: number, contractId: number) => {
     setSelectedContracts((prev) => {
       const cur = prev[customerId] ?? [];
@@ -204,6 +206,33 @@ export function useStopPrelevement(): StopPrelevementController {
         key in prev ? prev : { ...prev, [key]: remaining }
       );
     }
+  };
+
+  // تحديد مجموعة عقود دفعة واحدة لزبون — زر «تحديد كل العقود» / «إلغاء
+  // تحديد الكل» في شاشة الرسالة. المبالغ الجديدة تُهيَّأ من الدفع المتبقي
+  // على كل عقد، والمفاتيح الموجودة أصلًا لا تُكتب فوقها فلا يُفقد تعديل
+  // يدوي سابق على صفوف بقيت مختارة.
+  const setCustomerContracts = (
+    customerId: number,
+    contractIds: number[]
+  ) => {
+    setSelectedContracts((prev) => ({ ...prev, [customerId]: contractIds }));
+    setMontants((prev) => {
+      let next = prev;
+      for (const id of contractIds) {
+        const key = ctMontantKey(id);
+        if (key in next) continue;
+        const ct = overviewsRef.current[customerId]?.contracts.find(
+          (x) => x.id === id
+        );
+        if (!ct) continue;
+        next = {
+          ...next,
+          [key]: Math.max(0, Math.round(ct.totals.remainingAmount)),
+        };
+      }
+      return next;
+    });
   };
 
   const setMarked = (customerId: number, count: number) => {
@@ -310,6 +339,7 @@ export function useStopPrelevement(): StopPrelevementController {
     clearCustomers,
     setMontant,
     toggleContract,
+    setCustomerContracts,
     setMarked,
     gotoCompose,
     gotoPick,
