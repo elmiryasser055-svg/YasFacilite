@@ -369,7 +369,7 @@ export const contractItems = sqliteTable(
     productId: integer("product_id").references(() => products.id, {
       onDelete: "set null", // المنتج قد يُحذف، لكن البند يحتفظ بـ snapshot
     }),
-    // فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه الوصل.
+    // فئة الاقتطاع — تحدد حساب CCP المُوجَّه إليه وصل الاستقطاع.
     // nullable عمدًا: البنود القديمة (قبل الهجرة) تعود null → حساب المحل.
     categoryId: integer("category_id").references(() => categories.id, {
       onDelete: "set null", // الفئة قد تُحذف → البند يرجع لحساب المحل
@@ -687,6 +687,8 @@ export const changeLog = sqliteTable(
       t.storeId,
       t.syncedAt,
     ),
+    // استعلام بـ UUID السجل (إعادة تشغيل التاريخ / استرجاع سجل كامل)
+    uuidIdx: index("change_log_uuid_idx").on(t.uuid),
     // تنظيف بالعمر (حذف entries قديمة بعد المزامنة)
     storeCreatedIdx: index("change_log_store_created_idx").on(
       t.storeId,

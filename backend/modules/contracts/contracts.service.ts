@@ -418,8 +418,11 @@ export async function getItemsByContract(
 // getInstallmentsByContract — دفعات (أقساط) عقد
 // ============================================================
 // كل أقساط بنود العقد مرتّبة حسب المرجع ثم رقم القسط — تُعرض في
-// صفحة العقود عند اختيار زبون ثم عقد (قسم «دفعات العقد»). الترتيب:
-// reference ثم sortOrder ثم splitIndex.
+// صفحة العقود عند اختيار زبون ثم عقد (قسم «دفعات العقد»).
+// [تقسيم الاقتطاع] نستبعد الأصول المقسّمة (status="split") — أجزاؤها
+// تظهر مكانها كسطور مستقلة بمراجع FP...-N (نفس سلوك debits:getMonthly).
+// الربط بـ contract_items غير المحذوفة دفاعي إضافي: الأقساط تُحذف
+// cascade مع البند أصلًا.
 export async function getInstallmentsByContract(
   contractId: number,
   session: Session
