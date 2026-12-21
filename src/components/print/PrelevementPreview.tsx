@@ -18,7 +18,7 @@ import {
   CardContent,
   EmptyState,
   Spinner,
-} from "../../ui";
+} from "../ui";
 import { useIpcQuery } from "../../hooks";
 import { formatDzd } from "../../lib/format";
 import { ipcErrorMessage } from "../../lib/translateError";
@@ -123,25 +123,25 @@ export function PrelevementPreview({
                 <Badge color="amber">{data.categoryName}</Badge>
               )}
               <span className="text-[var(--text-muted)]">
-                {t("print.amount")}:{" "}
+                {t("print.amount")}: {" "}
                 <strong className="tabular-nums text-[var(--text-primary)]">
                   {formatDzd(data.montant)}
                 </strong>
               </span>
               <span className="text-[var(--text-muted)]">
-                {t("print.nbrEcheance")}:{" "}
+                {t("print.nbrEcheance")}: {" "}
                 <strong className="tabular-nums text-[var(--text-primary)]">
                   {data.nbrEcheance}
                 </strong>
               </span>
               <span className="text-[var(--text-muted)]">
-                {t("print.jourPrel")}:{" "}
+                {t("print.jourPrel")}: {" "}
                 <strong className="tabular-nums text-[var(--text-primary)]">
                   {data.jourPrel}
                 </strong>
               </span>
               <span className="text-[var(--text-muted)]">
-                {t("print.ddebut")}:{" "}
+                {t("print.ddebut")}: {" "}
                 <strong className="tabular-nums text-[var(--text-primary)]">
                   {data.ddebut}
                 </strong>

@@ -21,7 +21,7 @@ import {
   CardContent,
   EmptyState,
   Skeleton,
-} from "../../ui";
+} from "../ui";
 import { useIpcQuery } from "../../hooks";
 import { formatDate, formatDzd } from "../../lib/format";
 import type {
