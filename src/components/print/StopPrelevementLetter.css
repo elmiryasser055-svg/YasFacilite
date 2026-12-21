@@ -60,6 +60,8 @@
 }
 
 /* ===== الجدول ===== */
+/* الأعمدة: CompteA | CLE | NOM | PRENOM | N° Contrat | Montant mensuel
+   — عمود رقم العقد (ref = FP + YY + NNNN) يميّز صفوف عدة عقود لنفس الزبون */
 .sp-table {
   width: 100%;
   border-collapse: collapse;
@@ -85,11 +87,12 @@
 .sp-table td.sp-right { text-align: right; }
 .sp-table th:last-child { text-align: left; }
 
-.sp-col-compte  { width: 21%; }
-.sp-col-cle     { width: 9%; }
-.sp-col-nom     { width: 24%; }
-.sp-col-prenom  { width: 26%; }
-.sp-col-montant { width: 20%; }
+.sp-col-compte  { width: 20%; }
+.sp-col-cle     { width: 8%; }
+.sp-col-nom     { width: 21%; }
+.sp-col-prenom  { width: 22%; }
+.sp-col-contrat { width: 13%; }
+.sp-col-montant { width: 16%; }
 
 /* كرّر رأس الجدول في كل صفحة ولا تقطع الصف */
 .sp-table thead { display: table-header-group; }

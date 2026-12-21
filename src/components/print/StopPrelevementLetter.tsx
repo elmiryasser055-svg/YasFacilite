@@ -2,8 +2,10 @@
 // YasFacilite — رسالة "توقيف عملية الاقتطاع" الموجّهة إلى مدير المركز المالي الجهوي لبريد الجزائر.
 //
 // مطابقة لنموذج الرسالة الورقية: صفحة A4 عمودية، نص عربي (RTL) وجدول لاتيني (LTR) بالأعمدة:
-//   CompteA | CLE | NOM | PRENOM | Montant mensuel
-// عمود المبلغ يعرض الدفع المتبقي على العقد المختار لكل زبون
+//   CompteA | CLE | NOM | PRENOM | N° Contrat | Montant mensuel
+// عمود «N° Contrat» يعرض رقم العقد الموقوف (ref = FP + YY + NNNN) —
+// ضروري لتمييز صفوف عدة عقود لنفس الزبون؛ الصف اليدوي (زبون بلا عقد)
+// يعرض «—». وعمود المبلغ يعرض الدفع المتبقي على العقد المختار لكل زبون
 // (يُحسب في useStopPrelevement من payments:getCustomerContracts).
 //
 // الطباعة: استعمل <StopPrelevementPrintPortal data={...} /> بجانب المعاينة؛ يُلحق نسخة
@@ -23,6 +25,7 @@ export interface StopPrelevementRow {
   cle: string;
   nom: string;
   prenom: string;
+  contrat?: string;  // رقم العقد الموقوف (ref = FP + YY + NNNN) — غائبة في الصف اليدوي = «—»
   montant: number;   // Montant mensuel — الدفع المتبقي على العقد الموقوف
 }
 
@@ -98,6 +101,7 @@ export function StopPrelevementLetter({ data }: { data: StopPrelevementData }) {
           <col className="sp-col-cle" />
           <col className="sp-col-nom" />
           <col className="sp-col-prenom" />
+          <col className="sp-col-contrat" />
           <col className="sp-col-montant" />
         </colgroup>
         <thead>
@@ -106,6 +110,7 @@ export function StopPrelevementLetter({ data }: { data: StopPrelevementData }) {
             <th>CLE</th>
             <th>NOM</th>
             <th>PRENOM</th>
+            <th>N° Contrat</th>
             <th>Montant mensuel</th>
           </tr>
         </thead>
@@ -116,6 +121,7 @@ export function StopPrelevementLetter({ data }: { data: StopPrelevementData }) {
               <td className="sp-right">{r.cle}</td>
               <td>{r.nom}</td>
               <td>{r.prenom}</td>
+              <td>{r.contrat?.trim() ? r.contrat : "—"}</td>
               <td className="sp-right">{Math.round(r.montant)}</td>
             </tr>
           ))}
