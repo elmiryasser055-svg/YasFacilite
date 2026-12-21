@@ -2,7 +2,9 @@
 // YasFacilite — رسالة "توقيف عملية الاقتطاع" الموجّهة إلى مدير المركز المالي الجهوي لبريد الجزائر.
 //
 // مطابقة لنموذج الرسالة الورقية: صفحة A4 عمودية، نص عربي (RTL) وجدول لاتيني (LTR) بالأعمدة:
-//   CompteA | CLE | NOM | PRENOM | MontantVo
+//   CompteA | CLE | NOM | PRENOM | Montant mensuel
+// عمود المبلغ يعرض الدفع المتبقي على العقد المختار لكل زبون
+// (يُحسب في useStopPrelevement من payments:getCustomerContracts).
 //
 // الطباعة: استعمل <StopPrelevementPrintPortal data={...} /> بجانب المعاينة؛ يُلحق نسخة
 // الطباعة بـ <body> داخل .sp-print-portal، وCSS يُخفي كل ما عداها عند window.print().
@@ -21,7 +23,7 @@ export interface StopPrelevementRow {
   cle: string;
   nom: string;
   prenom: string;
-  montant: number;   // MontantVo
+  montant: number;   // Montant mensuel — الدفع المتبقي على العقد الموقوف
 }
 
 export interface StopPrelevementData {
@@ -104,7 +106,7 @@ export function StopPrelevementLetter({ data }: { data: StopPrelevementData }) {
             <th>CLE</th>
             <th>NOM</th>
             <th>PRENOM</th>
-            <th>MontantVo</th>
+            <th>Montant mensuel</th>
           </tr>
         </thead>
         <tbody>

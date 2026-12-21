@@ -6,16 +6,22 @@
 //
 // مسؤولياتها:
 //   • الزبائن المختارون (اختيار متعدد) + مرحلة التدفق (اختيار ← رسالة).
-//   • مبالغ الاقتطاع (MontantVo): تُجلب تلقائيًا لكل زبون من
-//     payments:getCustomerContracts — مجموع الأقساط الشهرية للبنود
-//     النشطة (status="active") — ويمكن تعديل كل مبلغ يدويًا قبل الطباعة
-//     (التعديلات اليدوية لا تُستبدل عند اكتمال الجلب).
+//   • عقود كل زبون (overviews): تُجلب تلقائيًا من payments:getCustomerContracts
+//     عند اختيار الزبون — ليختار المستخدم لكل زبون «العقد المراد إيقافه».
+//   • العقد المختار لكل زبون (selectedContracts): يُختار تلقائيًا أول
+//     عقد نشط له متبقٍ، ويمكن تغييره من شاشة الرسالة.
+//   • مبالغ الرسالة (Montant mensuel): الدفع المتبقي على العقد المختار
+//     (totals.remainingAmount — متأخر + قادم غير محصّل)، ويُعاد حسابه
+//     عند تغيير العقد، ويمكن تعديله يدويًا قبل الطباعة.
+//   • markedCounts: عدد الأقساط التي علّمها التطبيق كـ «متوقفة» لكل زبون
+//     عند الطباعة (التعليم الفعلي يجري في StopPrelevementCompose).
 
 import { useEffect, useRef, useState } from "react";
 import { invoke, unwrap } from "../../lib/transport";
 import type {
   Customer,
   CustomerContractsOverview,
+  ContractOverview,
   IpcResult,
 } from "../../types";
 
@@ -24,23 +30,53 @@ export type StopPrelevementPhase = "pick" | "compose";
 export interface StopPrelevementController {
   phase: StopPrelevementPhase;
   customers: Customer[];
-  montants: Record<number, number>; // customerId → المبلغ الشهري
-  loadingIds: number[];             // زبائن قيد جلب مبالغهم
+  overviews: Record<number, CustomerContractsOverview>; // customerId → عقوده وبنوده
+  selectedContracts: Record<number, number | null>;     // customerId → العقد المراد إيقافه
+  montants: Record<number, number>;                     // customerId → الدفع المتبقي (Montant mensuel)
+  loadingIds: number[];                                 // زبائن قيد جلب عقودهم
+  markedCounts: Record<number, number>;                 // customerId → أقساط علّمت «متوقفة»
   toggleCustomer: (c: Customer) => void;
   removeCustomer: (id: number) => void;
   clearCustomers: () => void;
   setMontant: (id: number, value: number) => void;
+  selectContract: (customerId: number, contractId: number) => void;
+  setMarked: (customerId: number, count: number) => void;
   gotoCompose: () => void;
   gotoPick: () => void;
+}
+
+// العقد الافتراضي عند جلب العقود: أول عقد نشط له متبقٍ > 0 — وإلا أول
+// عقد له متبقٍ > 0 — وإلا أول عقد — وإلا null (زبون بلا عقود: مبلغ يدوي).
+function pickDefaultContract(
+  overview: CustomerContractsOverview
+): ContractOverview | null {
+  const contracts = overview.contracts;
+  if (contracts.length === 0) return null;
+  const active = contracts.filter((ct) => ct.status === "active");
+  const withRemaining = (list: ContractOverview[]) =>
+    list.find((ct) => ct.totals.remainingAmount > 0) ?? null;
+  return (
+    withRemaining(active) ??
+    withRemaining(contracts) ??
+    active[0] ??
+    contracts[0]
+  );
 }
 
 export function useStopPrelevement(): StopPrelevementController {
   const [phase, setPhase] = useState<StopPrelevementPhase>("pick");
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [overviews, setOverviews] = useState<
+    Record<number, CustomerContractsOverview>
+  >({});
+  const [selectedContracts, setSelectedContracts] = useState<
+    Record<number, number | null>
+  >({});
   const [montants, setMontants] = useState<Record<number, number>>({});
   const [loadingIds, setLoadingIds] = useState<number[]>([]);
+  const [markedCounts, setMarkedCounts] = useState<Record<number, number>>({});
 
-  // من جُلبت مبالغه / من عدّل مبلغه يدويًا — مراجع حتى لا تتكرر الجلبات
+  // من جُلبت عقوده / من عدّل مبلغه يدويًا — مراجع حتى لا تتكرر الجلبات
   // ولا تُكسر تعديلات المستخدم عند اكتمال جلب متأخر.
   const fetchedRef = useRef<Set<number>>(new Set());
   const editedRef = useRef<Set<number>>(new Set());
@@ -49,6 +85,21 @@ export function useStopPrelevement(): StopPrelevementController {
     setCustomers(customers.filter((x) => x.id !== id));
     fetchedRef.current.delete(id);
     editedRef.current.delete(id);
+    setOverviews((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setSelectedContracts((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setMarkedCounts((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     setMontants((prev) => {
       const next = { ...prev };
       delete next[id];
@@ -72,6 +123,9 @@ export function useStopPrelevement(): StopPrelevementController {
     setCustomers([]);
     fetchedRef.current.clear();
     editedRef.current.clear();
+    setOverviews({});
+    setSelectedContracts({});
+    setMarkedCounts({});
     setMontants({});
     setLoadingIds([]);
   };
@@ -84,8 +138,28 @@ export function useStopPrelevement(): StopPrelevementController {
     }));
   };
 
-  // جلب مبالغ الاقتطاع التلقائية للزبائن المختارين — تسلسلي (IPC خفيف
-  // على SQLite) مع حماية من الإلغاء عند تغيّر الاختيار.
+  // اختيار العقد المراد إيقاف اقتطاعه — المبلغ (Montant mensuel) يعاد
+  // حسابه من الدفع المتبقي على العقد المختار (يتجاوز أي تعديل يدوي سابق:
+  // الاختيار الصريح للعقد يحدد المبلغ الجديد).
+  const selectContract = (customerId: number, contractId: number) => {
+    setSelectedContracts((prev) => ({ ...prev, [customerId]: contractId }));
+    editedRef.current.delete(customerId);
+    const contract = overviews[customerId]?.contracts.find(
+      (ct) => ct.id === contractId
+    );
+    setMontants((prev) => ({
+      ...prev,
+      [customerId]: Math.max(0, Math.round(contract?.totals.remainingAmount ?? 0)),
+    }));
+  };
+
+  const setMarked = (customerId: number, count: number) => {
+    setMarkedCounts((prev) => ({ ...prev, [customerId]: count }));
+  };
+
+  // جلب عقود الزبائن المختارين تلقائيًا — تسلسلي (IPC خفيف على SQLite)
+  // مع حماية من الإلغاء عند تغيّر الاختيار. لكل زبون: تخزين النظرة
+  // (العقد + المتبقي) واختيار العقد الافتراضي وتعبئة المبلغ من متبقيه.
   useEffect(() => {
     let cancelled = false;
 
@@ -102,20 +176,26 @@ export function useStopPrelevement(): StopPrelevementController {
             id: c.id,
           })) as IpcResult<CustomerContractsOverview>;
           const data = unwrap(raw, "payments:getCustomerContracts");
-
-          // المبلغ الشهري المقتطع = مجموع أقساط البنود النشطة (غير
-          // المكتملة/الملغاة) عبر كل عقود الزبون غير المحذوفة.
-          const monthly = data.contracts
-            .flatMap((ct) => ct.items)
-            .filter((it) => it.status === "active")
-            .reduce((sum, it) => sum + (it.amount ?? 0), 0);
-
           if (cancelled) return;
+
+          setOverviews((prev) => ({ ...prev, [c.id]: data }));
+
+          const def = pickDefaultContract(data);
+          setSelectedContracts((prev) => ({
+            ...prev,
+            [c.id]: def ? def.id : null,
+          }));
+
+          // المبلغ = الدفع المتبقي على العقد الافتراضي — إلا إن كان
+          // المستخدم قد عدّله يدويًا قبل اكتمال الجلب (نادرًا).
+          const defMontant = def
+            ? Math.max(0, Math.round(def.totals.remainingAmount))
+            : 0;
           if (!editedRef.current.has(c.id)) {
-            setMontants((prev) => ({ ...prev, [c.id]: monthly }));
+            setMontants((prev) => ({ ...prev, [c.id]: defMontant }));
           }
         } catch {
-          // فشل الجلب: يبقى المبلغ 0 — قابل للتعديل اليدوي قبل الطباعة
+          // فشل الجلب: تبقى العقود فارغة والمبلغ 0 — قابل للتعديل اليدوي
           if (cancelled) return;
           if (!editedRef.current.has(c.id)) {
             setMontants((prev) => ({ ...prev, [c.id]: 0 }));
@@ -142,12 +222,17 @@ export function useStopPrelevement(): StopPrelevementController {
   return {
     phase,
     customers,
+    overviews,
+    selectedContracts,
     montants,
     loadingIds,
+    markedCounts,
     toggleCustomer,
     removeCustomer,
     clearCustomers,
     setMontant,
+    selectContract,
+    setMarked,
     gotoCompose,
     gotoPick,
   };
