@@ -55,6 +55,9 @@ export const IPC_CHANNELS = {
   CONTRACTS_DELETE: "contracts:delete",
   // دفعات (أقساط) عقد — قسم «دفعات العقد» في صفحة العقود
   CONTRACTS_GET_INSTALLMENTS: "contracts:getInstallments",
+  // توقيف اقتطاع عقد — أقساطه المعلّقة تصبح «متوقفة» وحالته وبنوده
+  // «الاقتطاع متوقف» (رسالة توقيف الاقتطاع في صفحة الطباعة)
+  CONTRACTS_STOP_DEDUCTION: "contracts:stopDeduction",
 
   // debits — الدورة الشهرية
   DEBITS_GET_MONTHLY: "debits:getMonthly",
@@ -515,6 +518,13 @@ export interface DeleteContractResult {
   itemsDeleted: number;
   installmentsDeleted: number;
 }
+// contracts:stopDeduction — توقيف اقتطاع عقد (رسالة توقيف الاقتطاع):
+// عدد الأقساط التي علّمت «متوقفة» فعليًا (كانت pending). العقد وبنوده
+// النشطة تصبح «الاقتطاع متوقف» في قاعدة البيانات (transaction ذرّية).
+export interface StopContractDeductionResult {
+  success: true;
+  installmentsStopped: number;
+}
 // customers:delete — نفس الإحصائيات + عدد العقود (0 عند الإبقاء عليها)
 export interface DeleteCustomerResult {
   success: true;
@@ -943,6 +953,12 @@ export interface IpcContract {
   "contracts:delete": { input: ByIdInput; output: DeleteContractResult };
   // دفعات (أقساط) عقد — كل أقساط بنود العقد (الأصل المقسّم مستبعد)
   "contracts:getInstallments": { input: ByIdInput; output: Installment[] };
+  // توقيف اقتطاع عقد — أقساطه المعلّقة تصبح «متوقفة» + العقد وبنوده
+  // «الاقتطاع متوقف» (رسالة توقيف الاقتطاع في صفحة الطباعة)
+  "contracts:stopDeduction": {
+    input: ByIdInput;
+    output: StopContractDeductionResult;
+  };
 
   // categories — فئات الاقتطاع
   "categories:list": {
