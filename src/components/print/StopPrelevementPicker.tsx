@@ -23,7 +23,7 @@ import {
   Input,
   Pagination,
   Skeleton,
-} from "../../ui";
+} from "../ui";
 import { useDebounce, useIpcQuery } from "../../hooks";
 import { CategoryChip } from "./CustomerPicker";
 import type { Customer } from "../../types";
