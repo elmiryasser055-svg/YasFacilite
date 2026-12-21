@@ -140,6 +140,7 @@ export async function getMonthlySummary(
     "rejected",
     "opposition",
     "account_closed",
+    "stopped",
   ];
   const statuses = statusKeys.map((st) => ({
     status: st,
@@ -245,12 +246,12 @@ export async function getYearTrend(year: number, session: Session) {
 // ============================================================
 // تعريف «المتأخر» موحّد مع «المتأخرات حسب الزبون» و«المتوقفون عن
 // الدفع»: كل قسط غير محصّل (pending / rejected / opposition /
-// account_closed) فات تاريخ استحقاقه — بلا أقساط محذوفة ولا split.
+// account_closed / stopped) فات تاريخ استحقاقه — بلا أقساط محذوفة ولا split.
 // كان التعريف القديم «pending فقط»، فكانت بطاقة «متأخرات فات
 // استحقاقها» أصغر من مجموع جدول الزبائن في التبويب نفسه — تعارض
 // أرقام واضح للمستخدم، أُصلح هنا بتوحيد الحالات الأربع.
 // البطاقات الثلاث متفريقلة (كل قسط يظهر في بطاقة واحدة فقط):
-//   - overdue: غير محصّل فات استحقاقه (الحالات الأربع)
+//   - overdue: غير محصّل فات استحقاقه (الحالات الأربع + stopped)
 //   - dueThisMonth: معلّق لم يحن اقتطاعه بعد وسيُقتطع في بقية الشهر
 //   - upcoming: معلّق استحقاقه في الأشهر اللاحقة
 // (القديم: dueThisMonth كانت تشمل المتأخر داخل الشهر الحالي، و
@@ -280,11 +281,14 @@ export async function getOutstandingReport(session: Session) {
       and(
         eq(installments.storeId, session.storeId),
         // نفس حالات «غير المحصّل» في المتأخرات حسب الزبون والمتوقفين عن الدفع
+        // — مع stopped (متوقفة): توقيف الاقتطاع لا يلغي الدين، فتبقى
+        // أقساطه مرئية في المتأخرات لحسابه يدويًا.
         inArray(installments.status, [
           "pending",
           "rejected",
           "opposition",
           "account_closed",
+          "stopped",
         ]),
         isNull(installments.deletedAt) // القسط المحذوف لا يُحسب متأخرًا
       )
@@ -305,7 +309,7 @@ export async function getOutstandingReport(session: Session) {
       r.dueDate >= todayIso &&
       !(r.dueMonth === nowMonth && r.dueYear === nowYear)
   );
-  // ملاحظة: rejected/opposition/account_closed بتاريخ مستحق مستقبلي لا
+  // ملاحظة: rejected/opposition/account_closed/stopped بتاريخ مستحق مستقبلي لا
   // تظهر عمليًا (فشل الاقتطاع يلي الاستحقاق) — إن ظهرت فالقسط متأخر
   // منطقيًا ولن يُحتسب في أي بطاقة، وهو حال حدّي مقبول.
 
@@ -568,7 +572,7 @@ export async function getTopCustomers(
 // getDelinquentCustomers — الزبائن المتوقفون عن الدفع
 // ============================================================
 // تعريف «المتوقف عن الدفع»: زبون لديه أقساط فات استحقاقها ولم تُحصّل
-// بعد (pending / rejected / opposition / account_closed) — أي أن التحصيل
+// بعد (pending / rejected / opposition / account_closed / stopped) — أي أن التحصيل
 // توقف فعليًا عند تاريخ الاستحقاق.
 // لكل زبون يُجمَّع فوق كل أقساطه غير المحصّلة:
 //   - المتأخر (overdue): الفائت غير المحصّل — سبب إدراجه في القائمة
@@ -596,9 +600,11 @@ const delinquentCustomersSchema = z.object({
 // الحالات غير المحصّلة التي تدخل في تعريف «المتوقف» والمتبقي.
 // split مستبعدة دائمًا (أصل القسط المقسّم لا يُحسب مرتين — أجزاؤها تحمل
 // حالتها بنفسها).
+// stopped (متوقفة) مُدرجة: توقيف الاقتطاع لا يلغي المتبقي — يبقى ظاهرًا
+// في المتأخرات والمتوقفين عن الدفع لحسابه يدويًا.
 const DELINQUENT_UNPAID_STATUSES: Array<
-  "pending" | "rejected" | "opposition" | "account_closed"
-> = ["pending", "rejected", "opposition", "account_closed"];
+  "pending" | "rejected" | "opposition" | "account_closed" | "stopped"
+> = ["pending", "rejected", "opposition", "account_closed", "stopped"];
 
 // مرجع العقد من (سنة، تسلسل) — بلا لاحقة البند: FP + YY + NNNN
 // نفس صيغة contracts.service.ts عند توليد مراجع البنود.
@@ -733,7 +739,7 @@ export async function getDelinquentCustomers(
   }
 
   // 2) الفلترة على مستوى الزبون — التضمين يتطلب قسطًا متأخرًا (ضمن
-  //    الفترة إن حُدِّدت) ثم الحالة ثم البحث.
+  //    الفترة إن حُدّدت) ثم الحالة ثم البحث.
   let customers = Array.from(grouped.values()).filter((c) => c.hasOverdueInPeriod);
   if (input.severity !== "all") {
     const field: Record<
