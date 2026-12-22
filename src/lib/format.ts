@@ -70,14 +70,24 @@ function fromIsoSafe(iso: string): Date {
 }
 
 // ============================================================
-// الأحجام (للنسخ الاحتياطي)
+// الأحجام (للنسخ الاحتياطي والمزامنة)
 // ============================================================
+// ⚠️ الإصلاح: كان المؤشر يُحسب بـ log10 بدل log1024 فتتجاوز i حدود
+// مصفوفة الوحدات (units[i] === undefined) لكل حجم ≥ 1KB تقريبًا،
+// وكان عمود «الحجم» في تبويبة النسخ الاحتياطي يعرض "undefined".
 export function formatBytes(bytes: number): string {
-  if (bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(10));
+  // قيمة غير صالحة (undefined/NaN/سالب) → "0 B" بدل "NaN undefined"
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  // أساس 1024 (وليس 10) + تقييد المؤشر داخل المصفوفة
+  const i = Math.min(
+    Math.floor(Math.log(bytes) / Math.log(1024)),
+    units.length - 1
+  );
   const v = bytes / Math.pow(1024, i);
-  return `${v.toFixed(v < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
+  // بايتات بأعداد صحيحة، والباقي بخانة عشرية واحدة فوق 100
+  const digits = i === 0 || v >= 100 ? 0 : 1;
+  return `${v.toFixed(digits)} ${units[i]}`;
 }
 
 // ============================================================
