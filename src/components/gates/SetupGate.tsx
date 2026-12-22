@@ -6,7 +6,17 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "react-hot-toast";
-import { Sparkles, Store, User, KeyRound, Hash, Layers } from "lucide-react";
+import {
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Hash,
+  Layers,
+  Sparkles,
+  Store,
+  User,
+} from "lucide-react";
 
 import { ipcClient } from "../../lib/ipcClient";
 import { useAuthStore } from "../../store/authStore";
@@ -36,6 +46,88 @@ const setupSchema = z.object({
 type SetupFormValues = z.infer<typeof setupSchema>;
 
 // ============================================================
+// ترويسة قسم مرقّمة — رقم متدرّج + أيقونة + عنوان + وصف
+// ============================================================
+function SectionHeader({
+  step,
+  icon,
+  title,
+  hint,
+  badge,
+}: {
+  step: number;
+  icon: React.ReactNode;
+  title: string;
+  hint: string;
+  badge?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[linear-gradient(135deg,var(--color-primary-600),var(--color-primary-700))] text-xs font-bold text-white shadow-[var(--shadow-sm)]">
+          {step}
+        </span>
+        <div className="space-y-0.5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+            <span className="text-[var(--color-primary-500)]">{icon}</span>
+            {title}
+          </h3>
+          <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+            {hint}
+          </p>
+        </div>
+      </div>
+      {badge}
+    </div>
+  );
+}
+
+// ============================================================
+// شريط الخطوات — 3 محطات قابلة للنقر للانتقال السلس للقسم
+// ============================================================
+const SETUP_SECTIONS = [
+  { id: "setup-section-owner", key: "setupOwnerSection", icon: <User className="h-3 w-3" /> },
+  { id: "setup-section-store", key: "setupStoreSection", icon: <Store className="h-3 w-3" /> },
+  { id: "setup-section-categories", key: "setupCategoriesSection", icon: <Layers className="h-3 w-3" /> },
+] as const;
+
+function SetupStepper() {
+  const { t } = useTranslation();
+  function goTo(id: string) {
+    document
+      .getElementById(id)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  return (
+    <nav
+      aria-label={t("auth.setupTitle")}
+      className="mb-5 flex items-center justify-between gap-1 rounded-xl border border-[var(--border-light)] bg-[var(--bg-hover)] p-2"
+    >
+      {SETUP_SECTIONS.map((s, i) => (
+        <div key={s.id} className="flex flex-1 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => goTo(s.id)}
+            className="group flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-[var(--text-muted)] transition-all hover:bg-[var(--color-primary-500)]/10 hover:text-[var(--color-primary-500)]"
+          >
+            <span className="flex h-5 w-5 items-center justify-center rounded-full border border-[var(--border-medium)] text-[10px] font-bold transition-colors group-hover:border-[var(--color-primary-500)] group-hover:bg-[var(--color-primary-500)] group-hover:text-white">
+              {i + 1}
+            </span>
+            <span className="truncate">{t(`auth.${s.key}`)}</span>
+          </button>
+          {i < SETUP_SECTIONS.length - 1 && (
+            <span
+              aria-hidden
+              className="hidden h-px w-3 shrink-0 bg-[var(--border-medium)] sm:block"
+            />
+          )}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+// ============================================================
 // Gate
 // ============================================================
 export function SetupGate({ children }: { children: React.ReactNode }) {
@@ -50,6 +142,8 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
   const [categories, setCategories] = useState<SetupCategoryDraft[]>([]);
   const [checking, setChecking] = useState(true);
   const [setupComplete, setSetupComplete] = useState(false);
+  // إظهار/إخفاء كلمة المرور
+  const [showPassword, setShowPassword] = useState(false);
 
   // فحص حالة التهيئة عند الإقلاع
   useEffect(() => {
@@ -149,13 +243,34 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
+  // ══════════════════════════════════════════════════════════
+  // شاشة النجاح — تُعرض بعد اكتمال الإعداد قبل التحويل للدخول
+  // ══════════════════════════════════════════════════════════
+  if (setupComplete) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <div className="animate-fade-in-scale flex w-full max-w-sm flex-col items-center gap-4 rounded-2xl border border-[var(--border-light)] bg-[var(--bg-card)] p-10 text-center shadow-[var(--shadow-lg)]">
+          <div className="animate-pulse-soft relative flex h-16 w-16 items-center justify-center rounded-full bg-[var(--color-success-500)]/15 text-[var(--color-success-500)]">
+            <CheckCircle2 className="h-10 w-10" />
+          </div>
+          <h1 className="text-xl font-bold text-[var(--text-primary)]">
+            {t("auth.setupComplete")}
+          </h1>
+          <p className="animate-pulse-soft text-sm text-[var(--text-muted)]">
+            {t("auth.setupSuccessHint")}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   // عرض صفحة الإعداد
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-2xl animate-fade-in-up">
         {/* شعار */}
         <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,var(--color-primary-600),var(--color-primary-700))] text-white shadow-[var(--shadow-md)]">
+          <div className="animate-float flex h-14 w-14 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,var(--color-primary-600),var(--color-primary-700))] text-white shadow-[var(--shadow-md)]">
             <Sparkles className="h-7 w-7" />
           </div>
           <h1 className="text-2xl font-bold text-[var(--text-primary)]">
@@ -166,14 +281,22 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
           </p>
         </div>
 
-        <Card className="!p-7">
+        <Card className="!p-6 sm:!p-7">
+          {/* شريط الخطوات — 3 أقسام قابلة للنقر */}
+          <SetupStepper />
+
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-            {/* المالك */}
-            <div className="space-y-4">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                <User className="h-4 w-4" />
-                {t("auth.setupTitle")}
-              </h3>
+            {/* ── الخطوة 1: المالك ── */}
+            <section
+              id="setup-section-owner"
+              className="scroll-mt-6 space-y-4"
+            >
+              <SectionHeader
+                step={1}
+                icon={<User className="h-4 w-4" />}
+                title={t("auth.setupOwnerSection")}
+                hint={t("auth.setupOwnerHint")}
+              />
               <div>
                 <Label required>{t("auth.fullName")}</Label>
                 <Input
@@ -186,37 +309,69 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <Label required>{t("auth.username")}</Label>
+                  <Label required hint={t("auth.usernameHint")}>
+                    {t("auth.username")}
+                  </Label>
                   <Input
                     leftIcon={<KeyRound className="h-4 w-4" />}
                     placeholder="owner"
+                    dir="ltr"
+                    autoComplete="username"
                     hasError={!!errors.username}
                     {...register("username")}
                   />
                   <FieldError error={errors.username?.message} />
                 </div>
                 <div>
-                  <Label required>{t("auth.password")}</Label>
-                  <Input
-                    type="password"
-                    leftIcon={<KeyRound className="h-4 w-4" />}
-                    placeholder="••••••"
-                    hasError={!!errors.password}
-                    {...register("password")}
-                  />
+                  <Label required hint={t("auth.passwordHint")}>
+                    {t("auth.password")}
+                  </Label>
+                  {/* كلمة المرور: زر إظهار/إخفاء داخل الحقل */}
+                  <div className="relative">
+                    <Input
+                      type={showPassword ? "text" : "password"}
+                      leftIcon={<KeyRound className="h-4 w-4" />}
+                      placeholder="••••••"
+                      autoComplete="new-password"
+                      hasError={!!errors.password}
+                      className="pe-11"
+                      {...register("password")}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={
+                        showPassword
+                          ? t("auth.hidePassword")
+                          : t("auth.showPassword")
+                      }
+                      className="absolute inset-y-0 end-0 flex items-center pe-3 text-[var(--text-muted)] transition-colors hover:text-[var(--color-primary-500)]"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                   <FieldError error={errors.password?.message} />
                 </div>
               </div>
-            </div>
+            </section>
 
             <div className="h-px bg-[var(--border-light)]" />
 
-            {/* المحل */}
-            <div className="space-y-4">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                <Store className="h-4 w-4" />
-                {t("layout.store")}
-              </h3>
+            {/* ── الخطوة 2: المحل ── */}
+            <section
+              id="setup-section-store"
+              className="scroll-mt-6 space-y-4"
+            >
+              <SectionHeader
+                step={2}
+                icon={<Store className="h-4 w-4" />}
+                title={t("auth.setupStoreSection")}
+                hint={t("auth.setupStoreHint")}
+              />
               <div>
                 <Label required>{t("auth.storeName")}</Label>
                 <Input
@@ -227,12 +382,16 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
                 />
                 <FieldError error={errors.storeName?.message} />
               </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1.6fr_0.8fr]">
                 <div>
-                  <Label required>{t("auth.storeCcp")}</Label>
+                  <Label required hint={t("auth.ccpHint")}>
+                    {t("auth.storeCcp")}
+                  </Label>
                   <Input
                     leftIcon={<Hash className="h-4 w-4" />}
                     placeholder="0021002401"
+                    dir="ltr"
+                    inputMode="numeric"
                     maxLength={10}
                     hasError={!!errors.storeCcp}
                     {...register("storeCcp")}
@@ -240,10 +399,14 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
                   <FieldError error={errors.storeCcp?.message} />
                 </div>
                 <div>
-                  <Label required>{t("auth.storeCcpKey")}</Label>
+                  <Label required hint={t("settings.category.ccpKeyHint")}>
+                    {t("auth.storeCcpKey")}
+                  </Label>
                   <Input
                     leftIcon={<Hash className="h-4 w-4" />}
                     placeholder="74"
+                    dir="ltr"
+                    inputMode="numeric"
                     maxLength={2}
                     hasError={!!errors.storeCcpKey}
                     {...register("storeCcpKey")}
@@ -251,34 +414,48 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
                   <FieldError error={errors.storeCcpKey?.message} />
                 </div>
               </div>
-            </div>
+            </section>
 
             <div className="h-px bg-[var(--border-light)]" />
 
-            {/* فئات الاقتطاع — خطوة اختيارية: كل فئة اسم + حساب CCP
-                خاص (بدون يوم اقتطاع). تُحفظ في قاعدة البيانات ضمن
-                auth:setupInitial وتُدار لاحقًا من الإعدادات. */}
-            <div className="space-y-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                <Layers className="h-4 w-4" />
-                {t("contracts.category")}
-              </h3>
-              <p className="text-xs text-[var(--text-muted)]">
-                {t("contracts.categoryHint")}
-              </p>
+            {/* ── الخطوة 3: فئات الاقتطاع — اختيارية ── */}
+            <section
+              id="setup-section-categories"
+              className="scroll-mt-6 space-y-3"
+            >
+              <SectionHeader
+                step={3}
+                icon={<Layers className="h-4 w-4" />}
+                title={t("auth.setupCategoriesSection")}
+                hint={t("auth.setupCategoriesHint")}
+                badge={
+                  categories.length > 0 ? (
+                    <span className="shrink-0 rounded-full bg-[var(--color-primary-500)]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-primary-500)]">
+                      {t("auth.setupCategoriesCount", {
+                        count: categories.length,
+                      })}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 rounded-full border border-dashed border-[var(--border-medium)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                      (اختياري)
+                    </span>
+                  )
+                }
+              />
               <CategoriesSetupStep
                 categories={categories}
                 onChange={setCategories}
               />
-            </div>
+            </section>
 
             <Button
               type="submit"
               fullWidth
               size="lg"
+              leftIcon={<Sparkles className="h-4 w-4" />}
               isLoading={isSubmitting || setupComplete}
             >
-              {t("auth.setupTitle")}
+              {t("auth.setupSubmit")}
             </Button>
           </form>
         </Card>
