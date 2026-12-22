@@ -13,6 +13,9 @@ import { arContractsUi, frContractsUi } from "./locales/contractsUi";
 // إضافة قسم الطباعة للهيكل الجديد (عربية + فرنسية) — تُدمج فوق
 // namespace "print" لكل لغة في resources أدناه.
 import { arPrintUi, frPrintUi } from "./locales/printUi";
+// مفاتيح صفحة الإعداد الأولي (SetupGate + خطوة الفئات) — تُدمج فوق
+// namespace "auth" وقسم settings.category لكل لغة في resources أدناه.
+import { arSetupUi, frSetupUi } from "./locales/setupUi";
 
 import type { Language } from "../types";
 
@@ -56,11 +59,17 @@ export type Namespace = (typeof NAMESPACES)[number];
 void i18n.use(initReactI18next).init({
   resources: {
     // حزمة كل لغة + مفاتيح قسم العقود الجديدة (contractsUi) + مفاتيح
-    // قسم الطباعة الجديدة (printUi) + حالة القسط «متوقفة» (stopped)
-    // فوق namespaces contracts و debits و reports و print.
+    // قسم الطباعة الجديدة (printUi) + مفاتيح صفحة الإعداد الأولي
+    // (setupUi فوق auth و settings.category) + حالة القسط «متوقفة»
+    // (stopped) فوق namespaces contracts و debits و reports و print.
     ar: {
       ...flatten({
         ...ar,
+        auth: { ...ar.auth, ...arSetupUi.auth },
+        settings: {
+          ...ar.settings,
+          category: { ...ar.settings.category, ...arSetupUi.settingsCategory },
+        },
         contracts: { ...ar.contracts, ...arContractsUi },
         debits: { ...ar.debits, status: { ...ar.debits.status, stopped: "متوقفة" } },
         reports: { ...ar.reports, status: { ...ar.reports.status, stopped: "متوقفة" } },
@@ -70,6 +79,11 @@ void i18n.use(initReactI18next).init({
     fr: {
       ...flatten({
         ...fr,
+        auth: { ...fr.auth, ...frSetupUi.auth },
+        settings: {
+          ...fr.settings,
+          category: { ...fr.settings.category, ...frSetupUi.settingsCategory },
+        },
         contracts: { ...fr.contracts, ...frContractsUi },
         debits: { ...fr.debits, status: { ...fr.debits.status, stopped: "Arrêtée" } },
         reports: { ...fr.reports, status: { ...fr.reports.status, stopped: "Arrêté" } },
