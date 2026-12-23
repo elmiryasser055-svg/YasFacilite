@@ -58,6 +58,16 @@ async function initBackend() {
   );
   registerAllIpcHandlers();
 
+  // خاصية «تذكرني» — مدى الحياة: إن سجّل المستخدم الدخول سابقًا مع
+  // «تذكرني» تُسترجع جلسة الـ IPC تلقائيًا عند كل إقلاع (من ملف
+  // session-remember.json بعد التحقق من المستخدم في الـ DB) — فيبدأ
+  // التطبيق وهو مسجّل الدخول بلا شاشة دخول، حتى يسجّل الخروج بنفسه
+  // أو يُلغي «تذكرني» من الإعدادات.
+  const { restoreRememberedSessionAtStartup } = await import(
+    "../../backend/modules/auth/auth.service.js"
+  );
+  restoreRememberedSessionAtStartup();
+
   // مُجدوِل النسخ الاحتياطي التلقائي — يقرأ backup.schedule
   // (off / daily / weekly) وينشئ نسخة app-auto-* عند استحقاقها
   // حتى دون تسجيل دخول مستخدم.

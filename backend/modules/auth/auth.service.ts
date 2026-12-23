@@ -6,6 +6,9 @@ import {
   hashPassword,
   verifyPassword,
   createSession,
+  persistRememberedSession,
+  readRememberedSession,
+  forgetRememberedSession,
   type Session,
 } from "../../lib/auth";
 import {
@@ -23,6 +26,8 @@ import {
 import type {
   SetupInitialInput,
   LoginInput,
+  ResumeInput,
+  SetRememberMeInput,
   UpdateProfileInput,
   ChangePasswordInput,
 } from "./auth.schema";
@@ -232,6 +237,14 @@ export async function login(
     user.deviceId ?? undefined
   );
 
+  // خاصية «تذكرني» — مدى الحياة: مع تحديد المربع تُحفظ هوية الجلسة
+  // وتُسترجع تلقائيًا عند كل إقلاع؛ بدونه تُحذف أي جلسة مُذكَرة سابقة.
+  if (input.rememberMe === true) {
+    persistRememberedSession(session);
+  } else {
+    forgetRememberedSession();
+  }
+
   return {
     token: session.token,
     userId: user.id,
@@ -243,11 +256,132 @@ export async function login(
 }
 
 // ============================================================
+// resume — استرجاع الجلسة المُذكَرة (تذكرني — مدى الحياة)
+// يُستدعى عند إقلاع الـ renderer بالـ token المحفوظ لديه، وأيضًا عند
+// إقلاع main process (restoreRememberedSessionAtStartup). يتحقق من
+// الملف + المستخدم في الـ DB ثم يعيد إنشاء جلسة IPC بنفس الـ token.
+// ============================================================
+
+const RESUME_INVALID = "انتهت الجلسة المحفوظة. سجّل الدخول من جديد.";
+
+export async function resume(
+  input: ResumeInput
+): Promise<{
+  token: string;
+  userId: number;
+  role: "owner" | "cashier";
+  permissions: string[];
+  storeId: number;
+  storeName: string;
+}> {
+  const remembered = readRememberedSession();
+  if (!remembered || remembered.token !== input.token) {
+    throw new UnauthorizedError(RESUME_INVALID);
+  }
+
+  const db = getDb();
+  const user = db
+    .select()
+    .from(users)
+    .where(and(eq(users.id, remembered.userId), eq(users.isActive, true)))
+    .limit(1)
+    .all()[0];
+
+  if (!user) {
+    forgetRememberedSession();
+    throw new UnauthorizedError(RESUME_INVALID);
+  }
+
+  const store = db
+    .select()
+    .from(stores)
+    .where(eq(stores.id, user.storeId))
+    .limit(1)
+    .all()[0];
+
+  if (!store) {
+    forgetRememberedSession();
+    throw new NotFoundError("المحل غير موجود.");
+  }
+
+  const storedPerms = jsonToPermissions(user.permissions);
+  const effectivePerms = getEffectivePermissions(user.role, storedPerms);
+
+  // إعادة إنشاء جلسة IPC بنفس الـ token — حتى يطابق ما يحفظه renderer.
+  const session = createSession(
+    user.id,
+    user.role,
+    effectivePerms,
+    user.storeId,
+    user.deviceId ?? undefined,
+    remembered.token
+  );
+
+  // تحديث savedAt — الجلسة المُذكَرة تبقى حيّة ما دام المستخدم نشطًا.
+  persistRememberedSession(session);
+
+  return {
+    token: session.token,
+    userId: user.id,
+    role: user.role,
+    permissions: effectivePerms,
+    storeId: user.storeId,
+    storeName: store.name,
+  };
+}
+
+// ============================================================
+// restoreRememberedSessionAtStartup — استرجاع صامت عند إقلاع التطبيق
+// تُستدعى من main process (initBackend) قبل فتح النافذة: إن سجّل
+// المستخدم سابقًا مع «تذكرني» تُعاد جلسة IPC فورًا — بلا شاشة دخول.
+// ============================================================
+
+export function restoreRememberedSessionAtStartup(): void {
+  const remembered = readRememberedSession();
+  if (!remembered) return;
+  resume({ token: remembered.token }).catch(() => {
+    // جلسة تالفة (مستخدم محذوف/موقوف، محل غير موجود...) — تُنسى.
+    forgetRememberedSession();
+  });
+}
+
+// ============================================================
+// getRememberMe / setRememberMe — قراءة وتفعيل/إلغاء «تذكرني» من الإعدادات
+// ============================================================
+
+export async function getRememberMe(
+  session: Session
+): Promise<{ enabled: boolean }> {
+  const remembered = readRememberedSession();
+  return {
+    enabled:
+      remembered != null && remembered.token === session.token,
+  };
+}
+
+export async function setRememberMe(
+  input: SetRememberMeInput,
+  session: Session
+): Promise<{ enabled: boolean }> {
+  if (input.enabled) {
+    persistRememberedSession(session);
+  } else {
+    forgetRememberedSession();
+  }
+  return { enabled: input.enabled };
+}
+
+// ============================================================
 // logout — إنهاء الجلسة
 // ============================================================
 
 export async function logout(): Promise<{ success: true }> {
-  const { clearSession } = await import("../../lib/auth");
+  const { clearSession, forgetRememberedSession } = await import(
+    "../../lib/auth"
+  );
+  // تسجيل الخروج الصريح يُنهي خاصية «تذكرني» أيضًا —
+  // لن يبقى المستخدم مسجّلاً عند إقلاع التطبيق التالي.
+  forgetRememberedSession();
   clearSession();
   return { success: true };
 }

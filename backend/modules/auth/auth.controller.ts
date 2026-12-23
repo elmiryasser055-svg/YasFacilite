@@ -4,6 +4,8 @@ import { requireAuth } from "../../middleware/ipcAuthGuard";
 import {
   setupInitialSchema,
   loginSchema,
+  resumeSchema,
+  setRememberMeSchema,
   updateProfileSchema,
   changePasswordSchema,
 } from "./auth.schema";
@@ -28,6 +30,26 @@ export const loginController = async (input: unknown) =>
   withValidation(loginSchema, (validInput) =>
     authService.login(validInput)
   )(input);
+
+// resume — استرجاع الجلسة المُذكَرة (تذكرني) — متاح بدون مصادقة
+// (آلية المصادقة نفسها: التحقق ضد الملف + الـ DB داخل الخدمة)
+export const resumeController = async (input: unknown) =>
+  withValidation(resumeSchema, (validInput) =>
+    authService.resume(validInput)
+  )(input);
+
+// getRememberMe — حالة «تذكرني» للجلسة الحالية — يتطلب مصادقة
+export const getRememberMeController = requireAuth(
+  async (_input: unknown, session) => authService.getRememberMe(session)
+);
+
+// setRememberMe — تفعيل/إلغاء «تذكرني» من الإعدادات — يتطلب مصادقة
+export const setRememberMeController = requireAuth(
+  async (input: unknown, session) =>
+    withValidation(setRememberMeSchema, (validInput) =>
+      authService.setRememberMe(validInput, session)
+    )(input)
+);
 
 // logout — يتطلب مصادقة
 export const logoutController = requireAuth(async (_input?: unknown) =>

@@ -19,6 +19,21 @@ export function registerAuthIpcHandlers() {
     withErrorHandling("auth:login", controller.loginController)(input)
   );
 
+  // استرجاع الجلسة المُذكَرة (تذكرني — مدى الحياة) — بدون مصادقة
+  ipcMain.handle("auth:resume", (_e, input) =>
+    withErrorHandling("auth:resume", controller.resumeController)(input)
+  );
+
+  // حالة «تذكرني» للجلسة الحالية (تبويب الحساب في الإعدادات)
+  ipcMain.handle("auth:getRememberMe", () =>
+    withErrorHandling("auth:getRememberMe", controller.getRememberMeController)(null)
+  );
+
+  // تفعيل/إلغاء «تذكرني» من الإعدادات
+  ipcMain.handle("auth:setRememberMe", (_e, input) =>
+    withErrorHandling("auth:setRememberMe", controller.setRememberMeController)(input)
+  );
+
   // تسجيل الخروج
   ipcMain.handle("auth:logout", () =>
     withErrorHandling("auth:logout", controller.logoutController)(null)

@@ -43,9 +43,25 @@ export const setupInitialSchema = z.object({
 });
 
 // --- Login ---
+// rememberMe — خاصية «تذكرني»: عند true تُحفظ هوية الجلسة في ملف
+// داخل userData وتُسترجع تلقائيًا عند كل إقلاع (بقاء مدى الحياة حتى
+// تسجيل الخروج أو إلغائها من الإعدادات). غيابها/false = إلغاء أي تذكر سابق.
 export const loginSchema = z.object({
   username: z.string().min(1, "اسم المستخدم مطلوب.").max(30),
   password: z.string().min(1, "كلمة المرور مطلوبة.").max(100),
+  rememberMe: z.boolean().optional(),
+});
+
+// --- استرجاع الجلسة المُذكَرة (تذكرني) ---
+// يُستدعى من الـ renderer عند الإقلاع بالـ token المحفوظ لديه؛ متاح
+// بدون مصادقة — فهو آلية المصادقة نفسها (التحقق يجري ضد الملف والـ DB).
+export const resumeSchema = z.object({
+  token: z.string().min(8, "Token الجلسة غير صالح.").max(64),
+});
+
+// --- تفعيل/إلغاء «تذكرني» من الإعدادات ---
+export const setRememberMeSchema = z.object({
+  enabled: z.boolean(),
 });
 
 // --- تحديث الحساب (تبويب المتجر والحساب) ---
@@ -77,5 +93,7 @@ export const changePasswordSchema = z.object({
 // --- استخراج الأنواع ---
 export type SetupInitialInput = z.infer<typeof setupInitialSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type ResumeInput = z.infer<typeof resumeSchema>;
+export type SetRememberMeInput = z.infer<typeof setRememberMeSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
