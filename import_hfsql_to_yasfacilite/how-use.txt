@@ -1,0 +1,1 @@
+python convert_hfsql_data.py --db "C:\Users\Dell\AppData\Roaming\yasfacilite\app.sqlite" --src . --cat10 "10" --cat30 "30" --replace --yes

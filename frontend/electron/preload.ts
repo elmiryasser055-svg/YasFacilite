@@ -8,6 +8,11 @@ const ALLOWED_CHANNELS: string[] = [
   "auth:isInitialized",
   "auth:setupInitial",
   "auth:login",
+  // «تذكرني» — مدى الحياة: استرجاع الجلسة عند الإقلاع (auth:resume)
+  // + قراءة الحالة وتفعيلها/إلغاؤها من تبويب الحساب في الإعدادات
+  "auth:resume",
+  "auth:getRememberMe",
+  "auth:setRememberMe",
   "auth:logout",
   "auth:refreshPermissions",
   // auth — الحساب: بيانات الجلسة + تعديل اسم المستخدم/الاسم الكامل
@@ -37,6 +42,8 @@ const ALLOWED_CHANNELS: string[] = [
   "contracts:delete",
   // دفعات (أقساط) عقد — قسم «دفعات العقد» في صفحة العقود
   "contracts:getInstallments",
+  // توقيف اقتطاع عقد — رسالة توقيف الاقتطاع في صفحة الطباعة
+  "contracts:stopDeduction",
   // debits
   "debits:getMonthly",
   "debits:exportBalayage",
