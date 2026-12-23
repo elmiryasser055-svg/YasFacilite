@@ -150,6 +150,32 @@ export function slideInFromEdge(rtl: boolean): Variants {
   };
 }
 
+// انزلاق متّجهي لتدفقات الخطوات (معالج صفحة الطباعة):
+//   dir = +1  انتقال للأمام  — المحتوى الجديد يدخل من جهة بداية القراءة
+//                             (كما كان slideInFromEdge: RTL من اليمين،
+//                             LTR من اليسار) فالإحساس «نتقدّم في التدفق».
+//   dir = -1  انتقال للخلف   — الاتجاه المعكوس: يدخل من جهة النهاية
+//                             كي يشعر المستخدم أن الخطوة «عادت» لا أن
+//                             خطوة جديدة ظهرت (نفس لغة معالجات التنقل).
+//   dir = 0   تبديل جانبي    — fade + إزاحة صغيرة عمودية بلا اتجاه.
+// كلها تحترم prefers-reduced-motion عبر motionOrStatic في المستدعي.
+export function slideInFromEdgeDir(rtl: boolean, dir: 1 | -1 | 0): Variants {
+  if (dir === 0) {
+    return {
+      hidden: { opacity: 0, y: 8 },
+      show: { opacity: 1, y: 0, transition: { duration: 0.25, ease: EASE_OUT } },
+      exit: { opacity: 0, y: 8, transition: { duration: 0.15 } },
+    };
+  }
+  // للأمام: نفس إشارة slideInFromEdge؛ للخلف: الإشارة المعكوسة.
+  const x = dir === 1 ? (rtl ? 24 : -24) : rtl ? -24 : 24;
+  return {
+    hidden: { opacity: 0, x },
+    show: { opacity: 1, x: 0, transition: { duration: 0.3, ease: EASE_OUT } },
+    exit: { opacity: 0, x, transition: { duration: 0.2 } },
+  };
+}
+
 // ============================================================
 // Stagger — parent يحرّك الأطفال بتأخير متدرج
 // ============================================================
