@@ -5,13 +5,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "react-hot-toast";
 import { motion, useAnimationControls } from "framer-motion";
-import { User, KeyRound, Languages, Sun, Moon } from "lucide-react";
+import { User, KeyRound, Languages, Sun, Moon, Check } from "lucide-react";
 
 import { ipcClient } from "../lib/ipcClient";
 import { useAuthStore } from "../store/authStore";
 import { useUiStore } from "../store/uiStore";
 import { useTheme } from "../hooks/useTheme";
 import { changeLanguage } from "../i18n";
+import { cn } from "../lib/cn";
 import { Button, Input, Label, FieldError, Card } from "../components/ui";
 import { AppLogo } from "../components/ui/AppLogo";
 import {
@@ -20,11 +21,12 @@ import {
   usePrefersReducedMotion,
   motionOrStatic,
 } from "../lib/animations";
-import type { LoginInput } from "../types";
 
 const loginSchema = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
+  // «تذكرني» — مدى الحياة: البقاء مسجّلاً الدخول عبر إقلاعات التطبيق
+  rememberMe: z.boolean(),
 });
 type LoginFormValues = z.infer<typeof loginSchema>;
 
@@ -33,6 +35,9 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const setSession = useAuthStore((s) => s.setSession);
+  const setRememberMePref = useAuthStore((s) => s.setRememberMe);
+  // التفضيل المحفوظ — يحدّد الحالة الابتدائية لمربع «تذكرني»
+  const rememberMePref = useAuthStore((s) => s.rememberMe);
   const language = useUiStore((s) => s.language);
   const setLanguage = useUiStore((s) => s.setLanguage);
   const { theme, toggle: toggleTheme } = useTheme();
@@ -47,15 +52,25 @@ export default function LoginPage() {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { username: "", password: "" },
+    defaultValues: {
+      username: "",
+      password: "",
+      rememberMe: rememberMePref,
+    },
   });
+  const remembered = watch("rememberMe");
 
   const onSubmit = async (values: LoginFormValues) => {
     try {
-      const result = await ipcClient.auth.login(values as LoginInput);
+      const result = await ipcClient.auth.login({
+        username: values.username,
+        password: values.password,
+        rememberMe: values.rememberMe,
+      });
       setSession({
         token: result.token,
         userId: result.userId,
@@ -64,6 +79,8 @@ export default function LoginPage() {
         storeId: result.storeId,
         storeName: result.storeName,
       });
+      // حفظ التفضيل — يبقى مربع «تذكرني» بحالة اختيار الأخير في الدخول القادم
+      setRememberMePref(values.rememberMe);
       toast.success(t("auth.signedIn"));
       navigate(from, { replace: true });
     } catch (err) {
@@ -150,6 +167,42 @@ export default function LoginPage() {
                   error={errors.password ? t("auth.password") : null}
                 />
               </div>
+
+              {/* تذكرني — مدى الحياة: البقاء مسجّلاً الدخول عبر إقلاعات
+                  التطبيق حتى تسجيل الخروج أو الإلغاء من الإعدادات.
+                  مربع مخصص بحركة ناعمة (تكبير + تحوّل لوني) — يعمل في
+                  RTL و LTR لأنه عناصر مرنة بلا اتجاه ثابت. */}
+              <label
+                className="group flex cursor-pointer select-none items-center gap-2.5 text-sm text-[var(--text-secondary)]"
+                title={t("auth.rememberMeHint")}
+              >
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  {...register("rememberMe")}
+                />
+                <span
+                  className={cn(
+                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 transition-all duration-200",
+                    remembered
+                      ? "border-[var(--color-primary-500)] bg-[var(--color-primary-500)] shadow-sm"
+                      : "border-[var(--border-strong, var(--border-color))] bg-transparent group-hover:border-[var(--color-primary-500)]"
+                  )}
+                >
+                  <Check
+                    className={cn(
+                      "h-3.5 w-3.5 text-white transition-all duration-200",
+                      remembered
+                        ? "scale-100 opacity-100"
+                        : "scale-50 opacity-0"
+                    )}
+                    strokeWidth={3}
+                  />
+                </span>
+                <span className="transition-colors group-hover:text-[var(--text-primary)]">
+                  {t("auth.rememberMe")}
+                </span>
+              </label>
 
               <Button type="submit" fullWidth size="lg" isLoading={isSubmitting}>
                 {t("auth.signIn")}

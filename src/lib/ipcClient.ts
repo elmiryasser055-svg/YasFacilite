@@ -52,6 +52,19 @@ export const authApi = {
   login: (input: IpcInput<typeof IPC_CHANNELS.AUTH_LOGIN>) =>
     callUnwrapped(IPC_CHANNELS.AUTH_LOGIN, input),
 
+  // استرجاع الجلسة المُذكَرة (تذكرني — مدى الحياة) عند الإقلاع
+  resume: (input: IpcInput<typeof IPC_CHANNELS.AUTH_RESUME>) =>
+    callUnwrapped(IPC_CHANNELS.AUTH_RESUME, input),
+
+  // حالة «تذكرني» — تبويب الحساب في الإعدادات
+  getRememberMe: () =>
+    callUnwrapped(IPC_CHANNELS.AUTH_GET_REMEMBER_ME, null as never),
+
+  // تفعيل/إلغاء «تذكرني» من الإعدادات
+  setRememberMe: (
+    input: IpcInput<typeof IPC_CHANNELS.AUTH_SET_REMEMBER_ME>
+  ) => callUnwrapped(IPC_CHANNELS.AUTH_SET_REMEMBER_ME, input),
+
   logout: () =>
     callUnwrapped(IPC_CHANNELS.AUTH_LOGOUT, null as never),
 

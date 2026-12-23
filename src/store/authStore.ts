@@ -27,10 +27,15 @@ interface AuthState {
   session: AuthSession | null;
   initializedAt: string | null;       // وقت آخر تسجيل دخول
   isInitialized: boolean | null;      // هل النظام مُهيّأ (setupInitial)؟ null = غير معروف
+  // خاصية «تذكرني» — مدى الحياة: تفضيل المستخدم المحفوظ محليًا.
+  // تتحكم في مربع «تذكرني» في صفحة الدخول ومحاولات الاسترجاع الصامتة.
+  // لا تُمسح مع الجلسة (clear) — إنها تفضيل وليست حالة دخول.
+  rememberMe: boolean;
 
   // أفعال
   setSession: (s: AuthSession) => void;
   setInitialized: (v: boolean) => void;
+  setRememberMe: (v: boolean) => void;
   updatePermissions: (perms: string[]) => void;
   clear: () => void;
 }
@@ -46,6 +51,9 @@ export const useAuthStore = create<AuthState>()(
       session: null,
       initializedAt: null,
       isInitialized: null,
+      // الافتراضي مفعّل — تطبيق مكتب مفتوح على جهاز واحد، والمستخدم يطلب
+      // البقاء مسجّلاً الدخول مدى الحياة؛ الإلغاء متاح من الإعدادات.
+      rememberMe: true,
 
       setSession: (s) =>
         set({
@@ -54,6 +62,8 @@ export const useAuthStore = create<AuthState>()(
         }),
 
       setInitialized: (v) => set({ isInitialized: v }),
+
+      setRememberMe: (v) => set({ rememberMe: v }),
 
       updatePermissions: (perms) =>
         set((state) =>
@@ -75,6 +85,7 @@ export const useAuthStore = create<AuthState>()(
       partialize: (s) => ({
         session: s.session,
         initializedAt: s.initializedAt,
+        rememberMe: s.rememberMe,
       }),
     }
   )
