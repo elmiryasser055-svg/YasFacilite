@@ -117,6 +117,9 @@ export const fr = {
     role: "Rôle",
     roleOwner: "Propriétaire",
     roleCashier: "Caissier",
+    rememberMe: "Se souvenir de moi",
+    rememberMeHint:
+      "Rester connecté sur cet appareil — la connexion ne vous sera plus demandée (annulable dans les paramètres).",
   },
 
   layout: {
@@ -641,6 +644,21 @@ export const fr = {
       currentRequired: "Saisissez le mot de passe actuel",
       usernameHint: "Utilisé pour la connexion — lettres latines, chiffres et _ uniquement",
       usernameInvalid: "Nom d'utilisateur : au moins 3 caractères — lettres latines et chiffres uniquement",
+      rememberMeTitle: "Se souvenir de moi — à vie",
+      rememberMeDesc:
+        "Rester connecté sur cet appareil : l'application démarre directement connectée à chaque lancement, sans écran de connexion.",
+      rememberMeOn: "Activé — vous restez connecté",
+      rememberMeOff: "Désactivé — connexion demandée à chaque lancement",
+      rememberMeEnable: "Activer « Se souvenir de moi »",
+      rememberMeDisable: "Désactiver « Se souvenir de moi »",
+      rememberMeEnabledToast:
+        "Activé — vous resterez connecté au prochain lancement de l'application",
+      rememberMeDisabledToast:
+        "Désactivé — la connexion vous sera demandée au prochain lancement",
+      rememberMeHintOn:
+        "La mémorisation s'applique à cet appareil uniquement. Pour vous déconnecter définitivement, utilisez « Déconnexion » dans le menu supérieur.",
+      rememberMeHintOff:
+        "Une fois activée, l'identité de votre session est conservée sur cet appareil et la connexion reprend automatiquement à chaque démarrage — sans mot de passe.",
     },
     // ── Valeurs par défaut ──
     defaults: "Valeurs par défaut",
