@@ -37,12 +37,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-hot-toast";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 import type { Variants } from "framer-motion";
 import {
   AlertTriangle,
   Ban,
   Check,
+  CheckCircle2,
   ClipboardList,
   Coins,
   FileText,
@@ -160,7 +161,36 @@ interface StopComposeRow {
 }
 
 // ============================================================
-// شريحة إحصاء في شريط الأوامر — أيقونة + تسمية + قيمة
+// رقم متحرك (count-up) — قيمة الإجمالي تتبدّل بنعومة بدل القفزة،
+// عبر motion value + animate من framer-motion. مع تقليل الحركة:
+// القيمة تُعرض ثابتة فورًا.
+// ============================================================
+function AnimatedNumber({
+  value,
+  format,
+  reduced,
+}: {
+  value: number;
+  format: (n: number) => string;
+  reduced: boolean;
+}) {
+  const mv = useMotionValue(value);
+  const text = useTransform(mv, (v) => format(Math.round(v)));
+
+  useEffect(() => {
+    if (reduced) {
+      mv.set(value);
+      return;
+    }
+    const controls = animate(mv, value, { duration: 0.45, ease: "easeOut" });
+    return () => controls.stop();
+  }, [value, reduced, mv]);
+
+  return <motion.span className="tabular-nums">{text}</motion.span>;
+}
+
+// ============================================================
+// شريحة إحصاء في شريط الأوامر — أيقونة + تسمية + قيمة (نص أو رقم متحرك)
 // ============================================================
 function CommandChip({
   icon,
@@ -170,7 +200,7 @@ function CommandChip({
 }: {
   icon: ReactNode;
   label: string;
-  value: string;
+  value: ReactNode;
   emphasize?: boolean;
 }) {
   return (
@@ -403,7 +433,14 @@ export function StopPrelevementCompose({
               <CommandChip
                 icon={<Coins className="h-3.5 w-3.5" />}
                 label={t("print.stopTotal")}
-                value={formatDzdInt(total)}
+                // الإجمالي يتبدّل بعدّ متصاعد ناعم (count-up) بدل القفزة
+                value={
+                  <AnimatedNumber
+                    value={total}
+                    format={formatDzdInt}
+                    reduced={reduced}
+                  />
+                }
                 emphasize
               />
             </div>
@@ -681,7 +718,7 @@ function StopCustomerRow({
                 <div
                   key={ct.id}
                   className={
-                    "rounded-lg border p-3 transition-all " +
+                    "rounded-lg border p-3 transition-[border-color,box-shadow,background-color] duration-200 " +
                     (selected
                       ? "border-[var(--color-primary-600)] bg-[var(--color-primary-50)] shadow-[var(--shadow-sm)]"
                       : "border-[var(--border)] hover:border-[var(--color-primary-500)] hover:bg-[var(--bg-hover)]")
@@ -723,6 +760,23 @@ function StopCustomerRow({
                                 ? t("contracts.statusCompleted")
                                 : t("contracts.statusCancelled")}
                           </Badge>
+                        )}
+                        {/* شارة «سيُوقَف» — علامة صح تدخل بحركة spring عند
+                            اختيار العقد (نفس لغة بطاقات بنود النموذج) */}
+                        {selected && (
+                          <motion.span
+                            className="flex shrink-0"
+                            initial={reduced ? false : { scale: 0, rotate: -90 }}
+                            animate={{ scale: 1, rotate: 0 }}
+                            transition={{
+                              type: "spring",
+                              stiffness: 500,
+                              damping: 22,
+                            }}
+                            aria-hidden="true"
+                          >
+                            <CheckCircle2 className="h-4 w-4 text-[var(--color-primary-600)]" />
+                          </motion.span>
                         )}
                         <span className="text-xs text-[var(--text-muted)]">
                           {t("print.itemsCount", { count: ct.totals.itemCount })}
