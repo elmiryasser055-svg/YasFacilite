@@ -25,6 +25,9 @@ export const IPC_CHANNELS = {
   AUTH_IS_INITIALIZED: "auth:isInitialized",
   AUTH_SETUP_INITIAL: "auth:setupInitial",
   AUTH_LOGIN: "auth:login",
+  AUTH_RESUME: "auth:resume",
+  AUTH_GET_REMEMBER_ME: "auth:getRememberMe",
+  AUTH_SET_REMEMBER_ME: "auth:setRememberMe",
   AUTH_LOGOUT: "auth:logout",
   AUTH_REFRESH_PERMISSIONS: "auth:refreshPermissions",
   AUTH_SESSION: "auth:session",
@@ -162,6 +165,8 @@ export interface SetupInitialInput {
 export interface LoginInput {
   username: string;
   password: string;
+  /** خاصية «تذكرني» — مدى الحياة: بقاء الجلسة عبر إقلاعات التطبيق */
+  rememberMe?: boolean;
 }
 
 // --- customers ---
@@ -920,6 +925,12 @@ export interface IpcContract {
   "auth:isInitialized": { input: void; output: IsInitializedResult };
   "auth:setupInitial": { input: SetupInitialInput; output: SuccessResult };
   "auth:login": { input: LoginInput; output: LoginResult };
+  "auth:resume": { input: { token: string }; output: LoginResult };
+  "auth:getRememberMe": { input: void; output: { enabled: boolean } };
+  "auth:setRememberMe": {
+    input: { enabled: boolean };
+    output: { enabled: boolean };
+  };
   "auth:logout": { input: void; output: SuccessResult };
   "auth:refreshPermissions": { input: void; output: { permissions: string[] } };
   "auth:session": { input: void; output: SessionUserResult };
