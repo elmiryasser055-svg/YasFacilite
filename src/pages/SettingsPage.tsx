@@ -24,6 +24,8 @@ import {
   RefreshCw,
   AlertTriangle,
   FileArchive,
+  XCircle,
+  ShieldCheck,
 } from "lucide-react";
 
 import { PageHeader } from "../components/layout/PageHeader";
@@ -51,6 +53,7 @@ import { useUiStore } from "../store/uiStore";
 // عنوان Dashboard مباشرة (يقرأ session.storeName من authStore).
 import { useAuthStore } from "../store/authStore";
 import { changeLanguage } from "../i18n";
+import { cn } from "../lib/cn";
 import { ipcClient } from "../lib/ipcClient";
 import { formatBytes, formatDateTime } from "../lib/format";
 import type {
@@ -637,7 +640,87 @@ function AccountSettings() {
           </div>
         </CardContent>
       </Card>
+
+      {/* تذكرني — مدى الحياة: البقاء مسجّلاً الدخول عبر إقلاعات التطبيق.
+          الحالة الحقيقية عند الـ backend (ملف الجلسة المُذكَرة) — الزر
+          يفعّل/يُلغي فورًا دون تسجيل خروج، والتغيير يسري من الإقلاع التالي. */}
+      <RememberMeSettings />
     </div>
+  );
+}
+
+// ============================================================
+// 1.6) تذكرني — مدى الحياة: البقاء مسجّلاً الدخول على هذا الجهاز
+// عبر إقلاعات التطبيق حتى تسجيل الخروج أو الإلغاء من هنا.
+// ============================================================
+function RememberMeSettings() {
+  const { t } = useTranslation();
+  const setRememberMePref = useAuthStore((s) => s.setRememberMe);
+
+  // الحالة الحقيقية عند الـ backend — هل الجلسة الحالية مُذكَرة؟
+  const { data } = useIpcQuery("auth:getRememberMe", null as never, {
+    cacheKey: "auth:getRememberMe",
+  });
+  const enabled = (data as { enabled: boolean } | undefined)?.enabled ?? false;
+
+  const rememberMutation = useIpcMutation("auth:setRememberMe", {
+    onSuccess: (res) => {
+      // مزامنة التفضيل المحلي — مربع «تذكرني» في صفحة الدخول يتبع الاختيار
+      setRememberMePref(res.enabled);
+      toast.success(
+        res.enabled
+          ? t("settings.account.rememberMeEnabledToast")
+          : t("settings.account.rememberMeDisabledToast")
+      );
+      invalidateIpcQueryPrefix("auth:getRememberMe");
+    },
+    onError: (err) => toast.error(translateError(err, t)),
+  });
+
+  return (
+    <Card>
+      <CardHeader
+        title={t("settings.account.rememberMeTitle")}
+        description={t("settings.account.rememberMeDesc")}
+      />
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-light)] bg-[var(--bg-card-solid)] p-3.5">
+          {/* شارة الحالة — حركة دخول ناعمة عند التبدّل */}
+          <div
+            className={cn(
+              "flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium transition-all duration-300",
+              enabled
+                ? "bg-[var(--color-success-500)]/10 text-[var(--color-success-600)]"
+                : "bg-[var(--text-muted)]/10 text-[var(--text-muted)]"
+            )}
+          >
+            {enabled ? (
+              <ShieldCheck className="h-4 w-4" />
+            ) : (
+              <XCircle className="h-4 w-4" />
+            )}
+            {enabled
+              ? t("settings.account.rememberMeOn")
+              : t("settings.account.rememberMeOff")}
+          </div>
+
+          <Button
+            variant={enabled ? "secondary" : "primary"}
+            onClick={() => rememberMutation.mutate({ enabled: !enabled })}
+            isLoading={rememberMutation.isLoading}
+          >
+            {enabled
+              ? t("settings.account.rememberMeDisable")
+              : t("settings.account.rememberMeEnable")}
+          </Button>
+        </div>
+        <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+          {enabled
+            ? t("settings.account.rememberMeHintOn")
+            : t("settings.account.rememberMeHintOff")}
+        </p>
+      </CardContent>
+    </Card>
   );
 }
 
