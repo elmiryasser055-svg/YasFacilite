@@ -1,5 +1,5 @@
 
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { cn } from "../../lib/cn";
 import {
   fadeInUp,
@@ -14,7 +14,7 @@ export interface PageHeaderProps {
   icon?: React.ReactNode;
   actions?: React.ReactNode;
   className?: string;
-}  
+}
 
 export function PageHeader({
   title,
@@ -54,8 +54,22 @@ export function PageHeader({
           <h1 className="text-xl font-bold text-[var(--text-primary)] md:text-2xl">
             {title}
           </h1>
+          {/* الوصف يتبدّل حسب سياق الصفحة (مثلاً خطوة معالج الطباعة):
+              AnimatePresence على النص نفسه يجعل التغيير fade + انزلاق
+              صغير بدل القفزة النصية المفاجئة، مع احترام تقليل الحركة */}
           {description && (
-            <p className="mt-1 text-sm text-[var(--text-muted)]">{description}</p>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.p
+                key={description}
+                initial={reduced ? false : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: "easeOut" }}
+                className="mt-1 text-sm text-[var(--text-muted)]"
+              >
+                {description}
+              </motion.p>
+            </AnimatePresence>
           )}
         </div>
       </div>

@@ -18,10 +18,16 @@
 //     يعمل للوضعين معًا (3 خطوات للنموذج، خطوتان للتوقيف) — كان شريط
 //     الخطوات يظهر في وضع النموذج فقط ويغيب كليًا في وضع التوقيف.
 //   • شارة عدّاد على تبويب «توقيف الاقتطاع» عند وجود زبائن مختارين —
-//     عددهم ظاهر حتى قبل الانتقال إلى التبويب.
-//   • انتقالات RTL-aware بين الخطوات والوضعين (AnimatePresence mode=wait
-//     + slideInFromEdge) — المحتوى ينزلق من جهة القراءة بدل الظهور
-//     المفاجئ، مع احترام prefers-reduced-motion.
+//     عددهم ظاهر حتى قبل الانتقال إلى التبويب، وتنضغط بحركة spring
+//     عند كل تغيّر في العدد (مفتاح على العدد نفسه).
+//   • انتقالات RTL-aware متّجهية بين الخطوات والوضعين (AnimatePresence
+//     mode=wait + slideInFromEdgeDir): التقدّم في التدفق ينزلق من جهة
+//     بداية القراءة، والعودة تنزلق من الجهة المعاكسة فالإحساس «رجعنا
+//     خطوة» لا «ظهرت شاشة جديدة» — مع احترام prefers-reduced-motion.
+//   • شريط الخطوات يعمل كخريطة تنقل: الخطوات المنجَزة قابلة للنقر
+//     للعودة (الزبون في النموذج، اختيار الزبائن في التوقيف).
+//   • تمرير لأعلى عند كل انتقال كبير بين الخطوات — رأس الصفحة وشريط
+//     الخطوات يظلان مرئيين بدل ترك المستخدم في منتصف القائمة السابقة.
 //   • زر «تغيير الزبون» انتقل من رأس الصفحة البعيد إلى بطاقة الزبون
 //     نفسها (CustomerBanner) — إجراء سياقي قرب السياق، مع avatar بحركة
 //     spring عند ظهوره.
@@ -30,6 +36,12 @@
 // (2↔3 في النموذج) يحدّث شريط الخطوات فورًا بلا إعادة تركيب لمحتوى
 // الخطوة — إعادة التركيب تجري فقط عند الانتقالات الكبيرة (اختيار زبون،
 // تبديل وضع، تغيير مرحلة التوقيف).
+//
+// الاتجاه (dir): يُشتق من ترتيب تدفق موحّد للأوضاع والخطوات
+//   0 اختيار الزبون ← 1 تفاصيل النموذج ← 2 اختيار زبائن التوقيف ← 3 الرسالة
+// مقارنة الترتيب الحالي بالسابق في المرجع prevOrdinalRef تعطي +1 أماماً
+// أو -1 خلفاً — والمرجع يُحدَّث في useEffect بعد الالتزام فيبقى الحساب
+// صحيحًا حتى مع الرندر المزدوج في StrictMode.
 //
 // حالة كل وضع تبقى محفوظة عند التبديل بين التبويبين: حالة النموذج الرسمي
 // في هذه الصفحة مباشرة، وحالة رسالة التوقيف في useStopPrelevement.
@@ -51,7 +63,7 @@
 // تُخفي كل ما عدا البوابة النشطة (لا تداخل بين البوابتين)، و@page portrait
 // تُحقن ديناميكيًا في StopPrelevementPrintPortal. يكفي window.print().
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -68,7 +80,7 @@ import { Button, Card, CardContent, Tabs } from "../components/ui";
 import { useCan } from "../hooks";
 import {
   motionOrStatic,
-  slideInFromEdge,
+  slideInFromEdgeDir,
   useIsRTL,
   usePrefersReducedMotion,
 } from "../lib/animations";
@@ -92,7 +104,6 @@ export function PrintPage() {
   // متغيرات الحركة — انتقال انزلاقي RTL-aware مع احترام تفضيل تقليل الحركة
   const rtl = useIsRTL();
   const reduced = usePrefersReducedMotion();
-  const stepV = motionOrStatic(slideInFromEdge(rtl), reduced);
 
   // التبويب النشط: النموذج الرسمي أو رسالة توقيف الاقتطاع
   const [mode, setMode] = useState<"form" | "stop">("form");
@@ -131,10 +142,49 @@ export function PrintPage() {
       ? `form-${selectedCustomer ? "detail" : "pick"}`
       : `stop-${stop.phase}`;
 
+  // الاتجاه: ترتيب تدفق موحّد — 0 اختيار الزبون، 1 تفاصيل النموذج،
+  // 2 اختيار زبائن التوقيف، 3 رسالة التوقيف. المقارنة بالسابق تعطي
+  // +1 (تقدّم) أو -1 (عودة) فتنزلق الشاشة من الجهة المناسبة للقراءة.
+  const flowOrdinal =
+    mode === "form"
+      ? selectedCustomer
+        ? 1
+        : 0
+      : stop.phase === "pick"
+        ? 2
+        : 3;
+  const prevOrdinalRef = useRef(flowOrdinal);
+  const dir: 1 | -1 | 0 =
+    flowOrdinal > prevOrdinalRef.current
+      ? 1
+      : flowOrdinal < prevOrdinalRef.current
+        ? -1
+        : 0;
+  useEffect(() => {
+    prevOrdinalRef.current = flowOrdinal;
+  }, [flowOrdinal]);
+  const stepV = motionOrStatic(slideInFromEdgeDir(rtl, dir), reduced);
+
+  // تمرير لأعلى عند كل انتقال كبير — رأس الصفحة وشريط الخطوات يظلان
+  // مرئيين، والمحتوى الجديد يُقرأ من بدايته (سلس مع تقليل الحركة).
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  }, [stepKey, reduced]);
+
   const resetCustomer = () => {
     setSelectedCustomer(null);
     setSelectedContract(null);
     setSelectedItem(null);
+  };
+
+  // العودة عبر شريط الخطوات — الخطوات المنجَزة فقط قابلة للنقر:
+  //   • النموذج: النقر على «الزبون» يعيد شاشة الاختيار.
+  //   • التوقيف: النقر على «اختيار الزبائن» يعيد مرحلة الاختيار
+  //     (الحالة تبقى محفوظة فيدخل المستخدم على اختياراته السابقة).
+  const handleStepClick = (i: number) => {
+    if (i !== 0) return;
+    if (mode === "form") resetCustomer();
+    else if (stop.phase === "compose") stop.gotoPick();
   };
 
   return (
@@ -169,17 +219,32 @@ export function PrintPage() {
                 id: "stop",
                 label: t("print.modeStop"),
                 icon: <Ban className="h-4 w-4" />,
-                // شارة عدّاد الزبائن المختارين — ظاهرة حتى قبل فتح التبويب
+                // شارة عدّاد الزبائن المختارين — ظاهرة حتى قبل فتح التبويب،
+                // وتنضغط بحركة spring عند كل تغيّر في العدد (مفتاح على العدد)
                 badge:
                   stop.customers.length > 0 ? (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-accent-500)] px-1.5 text-[11px] font-bold text-white">
+                    <motion.span
+                      key={stop.customers.length}
+                      initial={reduced ? false : { scale: 0.5, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={
+                        reduced
+                          ? { duration: 0.01 }
+                          : { type: "spring", stiffness: 500, damping: 20 }
+                      }
+                      className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-accent-500)] px-1.5 text-[11px] font-bold text-white"
+                    >
                       {stop.customers.length}
-                    </span>
+                    </motion.span>
                   ) : undefined,
               },
             ]}
           />
-          <PrintStepper steps={steps} current={currentStep} />
+          <PrintStepper
+            steps={steps}
+            current={currentStep}
+            onStepClick={handleStepClick}
+          />
         </CardContent>
       </Card>
 
