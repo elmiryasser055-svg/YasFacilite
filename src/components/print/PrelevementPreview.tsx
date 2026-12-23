@@ -5,10 +5,18 @@
 // يوم الاقتطاع + أول اقتطاع) وزر الطباعة، ثم المعاينة المصغّرة على الشاشة.
 // الطباعة تتم من النسخة داخل #pf-print-portal (PrelevementPrintPortal)
 // عبر window.print() — قواعد @media print تُخفي كل ما عداها.
+//
+// الحركة (تحسين تجربة المستخدم):
+//   • حالة التحميل: هيكل شبيه ببنية النموذج الرسمي (ترويسة، حقول،
+//     جدول، توقيع) بدل دوّار مجرّد — العين تعرف مكان كل جزء قبل
+//     ظهوره، والعناصر تدخل بحركة stagger متدرجة.
+//   • زر الطباعة: أيقونة الطابعة تنزلق قليلًا عند التحويم (لمسة
+//     «الورقة تدخل الطابعة») عبر CSS group-hover.
 
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-hot-toast";
+import { motion } from "framer-motion";
 import { FileText, Printer } from "lucide-react";
 
 import {
@@ -17,11 +25,17 @@ import {
   Card,
   CardContent,
   EmptyState,
-  Spinner,
+  Skeleton,
 } from "../ui";
 import { useIpcQuery } from "../../hooks";
 import { formatDzd } from "../../lib/format";
 import { ipcErrorMessage } from "../../lib/translateError";
+import {
+  motionOrStatic,
+  staggerContainer,
+  staggerItem,
+  usePrefersReducedMotion,
+} from "../../lib/animations";
 import {
   PrelevementForm,
   PrelevementPrintPortal,
@@ -62,11 +76,8 @@ export function PrelevementPreview({
   if (isLoading) {
     return (
       <Card>
-        <CardContent className="flex items-center justify-center gap-3 py-10">
-          <Spinner />
-          <p className="text-sm text-[var(--text-muted)]">
-            {t("print.loadingData")}
-          </p>
+        <CardContent>
+          <PreviewSkeleton />
         </CardContent>
       </Card>
     );
@@ -148,7 +159,10 @@ export function PrelevementPreview({
               </span>
             </div>
             <Button
-              leftIcon={<Printer className="h-4 w-4" />}
+              className="group"
+              leftIcon={
+                <Printer className="h-4 w-4 transition-transform duration-200 group-hover:translate-y-0.5" />
+              }
               onClick={handlePrint}
             >
               {t("print.print")}
@@ -170,5 +184,66 @@ export function PrelevementPreview({
         {t("print.twoCopiesHint")}
       </p>
     </div>
+  );
+}
+
+// ============================================================
+// هيكل تحميل شبيه ببنية النموذج الرسمي — ترويسة + حقول + جدول + توقيع
+// (بدل دوّار مجرّد: العين تعرف مكان كل جزء قبل ظهوره) — دخول stagger
+// متدرج مع احترام prefers-reduced-motion
+// ============================================================
+function PreviewSkeleton() {
+  const { t } = useTranslation();
+  const reduced = usePrefersReducedMotion();
+  const boxV = motionOrStatic(staggerContainer, reduced);
+  const lineV = motionOrStatic(staggerItem, reduced);
+
+  return (
+    <motion.div
+      variants={boxV}
+      initial="hidden"
+      animate="show"
+      role="status"
+      aria-label={t("print.loadingData")}
+      className="space-y-5"
+    >
+      {/* ترويسة النموذج — عنوان + سطر جانبي */}
+      <motion.div variants={lineV} className="space-y-2">
+        <Skeleton className="mx-auto h-5 w-2/5" />
+        <Skeleton className="mx-auto h-3 w-1/4" />
+      </motion.div>
+
+      {/* حقول الهوية — شبكة عمودين */}
+      <motion.div variants={lineV} className="grid gap-2.5 sm:grid-cols-2">
+        <Skeleton className="h-3.5 w-full" />
+        <Skeleton className="h-3.5 w-full" />
+        <Skeleton className="h-3.5 w-4/5" />
+        <Skeleton className="h-3.5 w-3/5" />
+        <Skeleton className="h-3.5 w-2/3" />
+        <Skeleton className="h-3.5 w-1/2" />
+      </motion.div>
+
+      {/* جدول البيانات — صفوف بأعراض متباينة */}
+      <motion.div variants={lineV} className="space-y-2">
+        <Skeleton className="h-8 w-full rounded-lg" />
+        <Skeleton className="h-8 w-full rounded-lg" />
+        <Skeleton className="h-8 w-11/12 rounded-lg" />
+      </motion.div>
+
+      {/* سطر التوقيعات */}
+      <motion.div
+        variants={lineV}
+        className="flex items-end justify-between pt-1"
+      >
+        <Skeleton className="h-3 w-1/5" />
+        <Skeleton className="h-10 w-1/6 rounded-lg" />
+      </motion.div>
+
+      {/* شريط الحالة أسفل الهيكل */}
+      <p className="flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+        <Printer className="h-3.5 w-3.5 animate-pulse-soft" />
+        {t("print.loadingData")}
+      </p>
+    </motion.div>
   );
 }

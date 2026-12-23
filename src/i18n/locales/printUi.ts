@@ -8,7 +8,7 @@
 // المفاتيح — صفحة الطباعة بعد التقسيم إلى مكوّنات:
 //   • الهيكل: خطوات (زبون ← عقد ← طباعة) + تلميحات الصفحة.
 //   • PrintStepper (شريط الخطوات الموحد للوضعين): خطوتا وضع التوقيف
-//     (stopStepPick / stopStepLetter).
+//     (stopStepPick / stopStepLetter) + العودة عبر الخطوات (stepBackTo).
 //   • CustomerPicker: بحث (مع clearSearch لزر المسح) + شارات فلترة
 //     بالفئات المحفوظة في قاعدة البيانات + بطاقات زبائن بدل جدول.
 //   • ContractItemPicker: شريط عقود + بطاقات بنود مع فئة كل بند.
@@ -27,6 +27,8 @@ export const arPrintUi = {
   stepContract: "العقد",
   stepPrint: "الطباعة",
   changeCustomer: "تغيير الزبون",
+  // العودة عبر شريط الخطوات — tooltip/aria للخطوات المنجَزة القابلة للنقر
+  stepBackTo: "العودة إلى «{{step}}»",
   // ── شريط الخطوات الموحد (PrintStepper) — خطوتا وضع توقيف الاقتطاع ──
   stopStepPick: "اختيار الزبائن",
   stopStepLetter: "الرسالة والطباعة",
@@ -113,6 +115,8 @@ export const frPrintUi = {
   stepContract: "Contrat",
   stepPrint: "Impression",
   changeCustomer: "Changer de client",
+  // Retour via la barre d'étapes — tooltip/aria des étapes terminées cliquables
+  stepBackTo: "Revenir à « {{step}} »",
   // ── Barre d'étapes unifiée (PrintStepper) — étapes du mode arrêt ──
   stopStepPick: "Sélection des clients",
   stopStepLetter: "Lettre et impression",
