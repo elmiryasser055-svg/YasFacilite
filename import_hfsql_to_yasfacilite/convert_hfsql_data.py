@@ -43,27 +43,44 @@ convert_hfsql_data.py — كود تحويل بيانات النظام القدي
     تحت عقد زبون آخر. المرجع الظاهر للسجلات الإضافية يُميَّز بلاحقة
     (-2، -3…) لأن البرنامج يشترط مرجعاً ظاهراً فريداً، والأصلي محفوظ.
 
-الاكتمال (لا فقدان):
+الاكتمال (لا فقدان) — بلا تضخيم:
   * كل دوسييه في AchatsLST يُنقل — لا تخطي بسبب التعارض (الإزاحة التلقائية
     تحل التعارض، والمرجع القديم يُحفظ في ملاحظات العقد).
-  * كل سطر RETOUR (TextLIG) يُنقل فعلياً لا في التقرير فقط: ما رُبط بدوسييه
-    يلحق بقسطه، وما فشل ربطه (مرجع تالف، دوسييه غير موجود، تعدد زبائن)
-    يُنقَذ لصاحب الحساب عبر pCCP — يُلحق بقسط عقد الزبون إن عُرف العقد من
-    (تسلسل المرجع + الزبون)، وإلا فالمبلغ المقتطع يُسجّل دفعة نقدية على
-    الزبون بغضّ النظر عن الاسم المدوّن على السطر. وكل دفعة (ReglementLST)
-    تُنقل أو تُسجّل — لا شيء يختفي بصمت.
+  * كل حدث اقتطاع فعلي (سطر EtatX=1 أو دفعة بلا سطر نجاح) يُنقل ويُسند
+    بالترتيب على أقساط الدوسييه مع تاريخ الاقتطاع الحقيقي، وما تعذّر ربطه
+    بدوسييه يُنقَذ لصاحب الحساب عبر pCCP — يلحق بقسط عقد الزبون إن عُرف
+    العقد من (تسلسل المرجع + الزبون)، وإلا فالمبلغ يُسجّل دفعة نقدية على
+    الزبون. وكل دفعة (ReglementLST) تُنقل ضمن حدثها — لا مال يختفي بصمت.
+  * أسطر المحاولات الفاشلة (EtatX=0 — تتكرر شهرياً في ملفات BALAYAGE
+    حتى يُسدّد القسط) لا تُنشئ أقساطاً ولا دفعات — تُحصى في التقرير فقط،
+    كي لا يظهر زبون «متمّم» لم يسدّد بعد ولا دفعات لم يقم بها.
   * مطابقة المتبقيات (القديم مقابل المحسوب) لكل زبون في تقرير مستقل.
 
-حالات الاقتطاع الصحيحة (منع ظهور «معلق» لمقتطع تاريخياً):
-  * EtatX من أسطر RETOUR: 0=مقتطع، 1=مرفوض، 2=معارضة، 5=حساب مغلق.
-  * دفعة مسجّلة مرتبطة بسطر مرفوض/معارض = دفع نقدي بديل (manual_paid)
-    وتُنشأ له وصل في جدول الدفعات ببادئة OLD10-/OLD30-.
-  * كل سطر RETOUR مقتطع (EtatX=0) يُسجّل أيضاً كدفعة «تحويل» مرتبطة
-    بقسطه في جدول الدفعات (pMnt = المبلغ المدفوع فعلاً) — هكذا تظهر
-    دفعات الاقتطاع الشهرية في شاشة «سجل الدفعات» للزبون بدل أن تبقى
-    فارغة لزبائن تدفع كلهم بالاقتطاع، ببادئة وصل OLDx-R<IDTextLIG>.
-  * عدادات النظام القديم (NBEchREG + NBEchAVN) تُستعمل لملء أقساط
-    المدفوعة بلا دليل مباشر، بعد خصم ما ثبت دفعه (تفادي الحساب المزدوج).
+حالات الاقتطاع (دلالة EtatX المصحّحة بعد تحقق إحصائي على كامل البيانات):
+  * EtatX في أسطر RETOUR: 1=مقتطع فعلاً، 0=محاولة فاشلة لم تُقتطع.
+    الدليل: كل سجل دفعة (ReglementLST) يقابله سطر EtatX=1 بنسبة ~100%
+    (17105 دفعة في فئة 10 كلها EtatX=1)، ومجموع مبالغ أسطر EtatX=1 يطابق
+    TotalReg وNBEchREG للدوسييه في ~80-85% من الحالات، ومجموع EtatX=1
+    لكل دفعة TextLST يطابق Montant0 في ~84% — بينما EtatX=0 يطابقها في
+    ~26-44% فقط. كما أن أسطر EtatX=0 تتكرر لنفس الدوسييه شهوراً بعد
+    نهاية خطته — وهي إذن محاولات شهرية متكررة لا أقساط جديدة.
+    تنبيه: النسخ السابقة من هذا الكود عكست القيم (0=مقتطع) فجعلت زبائن
+    كثيرين «متمّمين» خطأً وسجّلت لهم دفعات اقتطاع وهمية عن محاولات فاشلة
+    (مثال: TAGHITI YOUNES متبقيه الحقيقي 131840 ظهر صفراً مع دفعات
+    لم يقم بها) — هذه النسخة مصححة ولا تعتمد على ما قبلها.
+  * دفعات الاقتطاع المسجّلة في «سجل الدفعات» هي الآن للأحداث المقتطعة
+    فعلاً فقط (EtatX=1 أو دفعة ReglementLST بلا سطر نجاح) ببادئة وصل
+    OLDx-R<IDTextLIG> / OLDx-G<IDReglement> — محاولات EtatX=0 لا تُنشئ
+    أي دفعة.
+  * عدد الأقساط المقتطعة للدوسييه = NbEchINI - NbEchRST (العداد الرسمي
+    للنظام القديم، يطابق محاسبته في 85-94% من الدوسييهات)، يُستكمل
+    بأدلة EtatX=1 وDفعات ReglementLST، وبسقف المال المستلم
+    (TotalAchat - TotalReste) / MntPrelev — فلا يظهر دوسييه متمّماً
+    ولا ديناً وهمياً حتى لو كانت عداداته فاسدة.
+  * الأقساط تُسدّد بالترتيب (FIFO): الحدث المصرفي رقم k يُسند للقسط k
+    مع تاريخ الاقتطاع الحقيقي في processed_date — لأن النظام القديم
+    يقتطع الأقساط المتأخرة بالتتابع كلما توفر الرصيد، ولا يوجد في
+    بياناته ربط مباشر بين الحدث والشهر الاسمي للقسط.
   * إصلاح ختامي: الأقساط المعلقة للعقود التي لم تنتهِ تُعاد جدولتها شهراً
     بشهر بدءاً من الشهر الحالي (أو --start) فتظهر فوراً في الشاشة وتدخل
     BALAYAGE، وتُزامن حالات العقود والبنود مع الواقع — مع استثناء العقود
@@ -135,9 +152,14 @@ CATEGORY_DEFS = [
          receipt_prefix="OLD30-", ph_digit="3", marker="newf30_import_done"),
 ]
 
-# كود الحالة في النظام القديم -> حالة القسط في النظام الجديد
-ETAT_STATUS = {0: "deducted", 1: "rejected", 2: "opposition", 5: "account_closed"}
-ETAT_TXT = {0: "مقتطع", 1: "مرفوض", 2: "معارضة", 5: "حساب مغلق"}
+# كود الحالة في النظام القديم (EtatX) — الدلالة المصحّحة بعد تحقق إحصائي:
+#   1 = قسط اقتُطع فعلاً (له سجل دفعة مطابق في ReglementLST غالباً)
+#   0 = محاولة اقتطاع لم تنجح (فشل بنك/رصيد غير كافٍ) — تُعاد كل شهر حتى السداد
+#   2/5 غير موجودة في البيانات الحالية (احتياطاً: معارضة/حساب مغلق — بلا مال)
+# تنبيه: نسخ سابقة من هذا الكود عكست القيم (0=مقتطع) فجعلت زبائن كثيرين
+# «متمّمين» خطأً وأنشأت لهم دفعات وهمية — لا تعتمد عليها.
+ETAT_PAID = 1
+ETAT_TXT = {1: "مقتطع", 0: "محاولة فاشلة", 2: "معارضة", 5: "حساب مغلق"}
 
 # ---- إصلاح الأقساط المعلقة وحالات العقود (خطوة ختامية بعد التحويل)
 OWED_STATUSES = ("pending", "rejected", "opposition", "account_closed")
@@ -702,6 +724,15 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     def issue_cat(kind, ident, name, detail):
         issue(all_issues, cat_label, kind, ident, name, detail)
 
+    def owed_add(cust_id, delta):
+        """تحديث المديونية المحسوبة للزبون (تراكمي + خاص بهذه الفئة للتقارير)."""
+        if not delta:
+            return
+        shared["owed_by_cust"][cust_id] = \
+            shared["owed_by_cust"].get(cust_id, 0.0) + delta
+        oc = shared["owed_by_cat"].setdefault(cat_label, {})
+        oc[cust_id] = oc.get(cust_id, 0.0) + delta
+
     print(f"\n--- {cat_label} ({cfg['folder']}) ---")
     clients = load_xml(src / "ClientsLST.xml")
     achats = load_xml(src / "AchatsLST.xml")
@@ -752,36 +783,51 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     n_retour_pay = 0
 
     def insert_retour_payments(item_id, cust_id, slots, ref_note):
-        """تسجيل دفعات الاقتطاع (أسطر RETOUR مقتطعة EtatX=0) في جدول الدفعات.
+        """تسجيل دفعات الاقتطاع في جدول الدفعات — للأحداث المقتطعة فعلاً فقط.
 
-        pMnt هو المبلغ المدفوع فعلاً في الاقتطاع الشهري — بدون هذا التسجيل
-        تبقى شاشة «سجل الدفعات» فارغة لزبون يدفع كل أقساطه بالاقتطاع عبر
-        CCP (مشكلة زبائن TextLIG مثل DEKAR MOHAMED). الدفعة تُربط بالقسط
-        والبند، بطريقة «تحويل»، تاريخ المعالجة من pDate أو الدفعة الأم
-        TextLST، ورقم وصل فريد OLDx-R<IDTextLIG> يحيل على سطر المصدر.
-        تعيد عدد الدفعات المسجّلة."""
+        الأحداث المقبولة: سطر RETOUR مقتطع EtatX=1 (المال اقتُطع فعلاً من
+        حساب الزبون، وله سجل ReglementLST مطابق غالباً)، أو دفعة
+        ReglementLST بلا سطر نجاح. المحاولات الفاشلة (EtatX=0) لا تُنشئ
+        أي دفعة — هي إشعار فشل لا مال (في النسخ السابقة سُجّلت كل محاولة
+        دفعة فظهرت دفعات وهمية بآلاف الدجنات لزبائن لم يسدّدوا).
+        الدفعة تُربط بالقسط والبند، بطريقة «تحويل»، تاريخ المعالجة من
+        pDate أو الدفعة الأم TextLST، ورقم وصل فريد OLDx-R<IDTextLIG>
+        للأسطر أو OLDx-G<IDReglement> للدفعات بلا سطر. تعيد عدد الدفعات المسجّلة."""
         nonlocal n_retour_pay
         made = 0
         for s in slots:
             l = s.get("line")
-            if l is None or s.get("_inst_id") is None or s.get("status") != "deducted":
+            if s.get("_inst_id") is None or s.get("status") != "deducted":
                 continue
-            if inum(l.get("EtatX"), -1) != 0:
-                continue
-            tl_id = clean(l.get("IDTextLIG")) or f"X{s['_inst_id']}"
-            receipt = f"{cfg['receipt_prefix']}R{tl_id}"
+            g = s.get("reg")
+            if l is not None:
+                if inum(l.get("EtatX"), -1) != ETAT_PAID:
+                    continue          # محاولة فاشلة — لا مال
+                tl_id = clean(l.get("IDTextLIG")) or f"X{s['_inst_id']}"
+                receipt = f"{cfg['receipt_prefix']}R{tl_id}"
+                pay_note = (f"{cat_label} | اقتطاع CCP | دوسييه {ref_note} | "
+                            f"شهر {s['m']:02d}/{s['y']}")
+            elif g is not None:
+                receipt = f"{cfg['receipt_prefix']}G{clean(g.get('IDReglement')) or s['_inst_id']}"
+                pay_note = (f"{cat_label} | اقتطاع CCP (سجل دفعة بلا سطر) | "
+                            f"دوسييه {ref_note} | شهر {s['m']:02d}/{s['y']}")
+            else:
+                continue              # قسط مقتطع بالعدادات بلا دليل مصرفي — لا وصل
             if cur.execute("SELECT 1 FROM payments WHERE store_id=? AND receipt_number=?",
                            (store_id, receipt)).fetchone():
                 continue
-            poste, pdate = line_poste(l)
+            if l is not None:
+                poste, pdate = line_poste(l)
+            else:
+                poste = clean(g.get("FichierTXT")) or None
+                pdate = g["_date"] if g is not None else None
             pay_date = pdate or s["due"]
             cur.execute(
                 build_insert("payments", PAYMENT_COLS,
                              {"deleted_at": "NULL", "version": "1", "device_id": "NULL"}),
                 (new_uuid(), store_id, cust_id, item_id, s["_inst_id"],
                  round(s["amount"] or 0, 2), "transfer", pay_date, receipt,
-                 f"{cat_label} | اقتطاع CCP | {poste or ''} | دوسييه {ref_note} | "
-                 f"شهر {s['m']:02d}/{s['y']}".strip(" |"),
+                 pay_note.strip(" |"),
                  shared["mig_id"], f"{pay_date} 12:00:00", f"{pay_date} 12:00:00"))
             made += 1
         n_retour_pay += made
@@ -982,9 +1028,9 @@ def import_category(cur, args, cfg, store_id, shared, ts):
 
     # ================================================================
     # 2-مكرر) تدقيق الدفعات: مجاميع أسطر TextLIG لكل دفعة (IDTextLST)
-    #   مقابل مجاميع الدفعة الأم في TextLST — الدلالة المستخلصة من
-    #   البيانات: Montant0=مجموع المرفوض (EtatX=1)، Montant1=مجموع
-    #   المقتطع (EtatX=0)، Montant2=معارضة/أخرى، MontantGen=الإجمالي.
+    #   مقابل مجاميع الدفعة الأم في TextLST — الدلالة المصحّحة من
+    #   البيانات: Montant0=مجموع المقتطع (EtatX=1)، Montant1=مجموع
+    #   المرفوض/الفاشل (EtatX=0)، Montant2=معارضة/أخرى، MontantGen=الإجمالي.
     #   تدقيق فقط: لا يوقف النقل ولا يغيّر أي قيمة، والتفصيل في
     #   تقرير convert_batches.csv.
     # ================================================================
@@ -994,17 +1040,17 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         lines_by_tst[clean(l.get("IDTextLST"))].append(l)
     for tid, ls in sorted(lines_by_tst.items(), key=lambda kv: inum(kv[0])):
         t = tst_by_id.get(tid)
-        s_ded = s_rej = s_oth = 0.0
-        n_ded = n_rej = n_oth = 0
+        s_paid = s_fail = s_oth = 0.0
+        n_paid = n_fail = n_oth = 0
         for l in ls:
             code = (l.get("EtatX") or "").strip()
             amt = num(l.get("pMnt"))
-            if code == "0":
-                s_ded += amt
-                n_ded += 1
-            elif code == "1":
-                s_rej += amt
-                n_rej += 1
+            if code == "1":
+                s_paid += amt
+                n_paid += 1
+            elif code == "0":
+                s_fail += amt
+                n_fail += 1
             else:
                 s_oth += amt
                 n_oth += 1
@@ -1012,8 +1058,8 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         m1 = num(t.get("Montant1")) if t else 0.0
         m2 = num(t.get("Montant2")) if t else 0.0
         gen = num(t.get("MontantGen")) if t else 0.0
-        d_ded, d_rej = round(s_ded - m1, 2), round(s_rej - m0, 2)
-        d_gen = round(s_ded + s_rej + s_oth - gen, 2)
+        d_paid, d_fail = round(s_paid - m0, 2), round(s_fail - m1, 2)
+        d_gen = round(s_paid + s_fail + s_oth - gen, 2)
         if abs(d_gen) <= 1:
             n_batch_ok += 1
         else:
@@ -1022,10 +1068,10 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             (cat_label, tid,
              clean(t.get("FichierLibelle")) if t else "",
              parse_date(t.get("DateX")) if t else "",
-             len(ls), n_ded, round(s_ded, 2), n_rej, round(s_rej, 2),
-             n_oth, round(s_oth, 2), round(s_ded + s_rej + s_oth, 2),
+             len(ls), n_paid, round(s_paid, 2), n_fail, round(s_fail, 2),
+             n_oth, round(s_oth, 2), round(s_paid + s_fail + s_oth, 2),
              round(m0, 2), round(m1, 2), round(m2, 2), round(gen, 2),
-             d_ded, d_rej, d_gen))
+             d_paid, d_fail, d_gen))
     print(f"  دفعات TextLST مُدقّقة: {len(lines_by_tst)} | مجاميع مطابقة: "
           f"{n_batch_ok} | بفروقات: {n_batch_diff}")
 
@@ -1050,6 +1096,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     n_contracts = n_items = n_install = n_cash_pay = 0
     status_counter = Counter()
     shifted_contracts = []
+    attempts_total = counter_filled_total = 0
 
     for a in sorted(achats, key=lambda r: inum(r.get("IDAchatsLST"))):
         raw_doss = clean(a.get("DossierAchat"))
@@ -1158,6 +1205,42 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                                   parse_date(l.get("pDate")) or "9999"))
         regs.sort(key=lambda g: (g["_date"] or "9999", inum(g.get("IDReglement"))))
 
+        # --- أحداث الاقتطاع الفعلية (المال المستلم) من أسطر RETOUR والدفعات:
+        #     EtatX=1 في سطر RETOUR = قسط اقتُطع فعلاً (وله سجل دفعة مطابق غالباً)
+        #     EtatX=0 = محاولة لم تُقتطع (فشل بنك/رصيد) — تُكرر شهرياً حتى تُسدّد
+        #     ولا تُنشئ قسطاً ولا دفعة؛ سجل دفعة (ReglementLST) بلا سطر نجاح
+        #     = مال مستلم أيضاً (حدث اقتطاع)
+        line_by_id = {}
+        for l in lines:
+            lid = clean(l.get("IDTextLIG"))
+            if lid:
+                line_by_id[lid] = l
+        events = []
+        ev_by_tl = {}
+        for l in lines:
+            if inum(l.get("EtatX"), -1) == ETAT_PAID:
+                ev = {"line": l, "reg": None, "key": clean(l.get("IDTextLIG")),
+                      "date": parse_date(l.get("pDate")),
+                      "amount": num(l.get("pMnt")),
+                      "poste": clean(l.get("pFich")) or None}
+                events.append(ev)
+                if ev["key"]:
+                    ev_by_tl[ev["key"]] = ev
+        for g in regs:
+            tl = clean(g.get("IDTextLIG"))
+            ev = ev_by_tl.get(tl) if tl else None
+            if ev is not None:
+                ev["reg"] = g
+                if ev["date"] is None:
+                    ev["date"] = g["_date"]
+            else:
+                events.append({"line": line_by_id.get(tl) if tl else None, "reg": g,
+                               "key": f"R{clean(g.get('IDReglement'))}-{tl}",
+                               "date": g["_date"], "amount": num(g.get("Montant")),
+                               "poste": clean(g.get("FichierTXT")) or None})
+        events.sort(key=lambda ev: (ev["date"] or "9999-99-99", ev["key"]))
+        attempts_total += sum(1 for l in lines if inum(l.get("EtatX"), -1) != ETAT_PAID)
+
         # --- معطيات الخطة
         nb_ini = inum(a.get("NbEchINI"))
         mnt = num(a.get("MntPrelev"))
@@ -1170,6 +1253,9 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         nb_reg_ct = inum(a.get("NBEchREG"))
         if nb_reg_ct > 9000:      # قيمة فاسدة مثل 65534 في القاعدة القديمة
             nb_reg_ct = 0
+        nb_rst_ct = inum(a.get("NbEchRST"))
+        if nb_rst_ct > 9000:      # قيمة فاسدة — العداد الرسمي للأقساط المتبقية
+            nb_rst_ct = 0
 
         art_names = dossier_articles.get(dref, [])
         product_name = (" + ".join(art_names)[:200] if art_names
@@ -1220,25 +1306,27 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                 slots.append({"sort": k + 1, "y": y2, "m": m2,
                               "due": due_str(y2, m2, jour), "status": None,
                               "amount": None, "line": None, "reg": None, "note": ""})
-        elif lines:
-            plan_mode = "lines"      # بلا خطة: الأسطر هي الحقيقة
+        elif events:
+            plan_mode = "lines"      # بلا خطة: أحداث الاقتطاع الفعلية هي الحقيقة
             mnt = num(a.get("MntPrelev"))
             if mnt <= 0:
                 amts = [num(l.get("pMnt")) for l in lines if num(l.get("pMnt")) > 0]
                 mnt = Counter(amts).most_common(1)[0][0] if amts else 0
-            for i, l in enumerate(lines):
-                if l["_ym"]:
+            for i, ev in enumerate(events):
+                l = ev["line"]
+                if l is not None and l["_ym"]:
                     y2, m2 = l["_ym"]
                 else:
-                    d = parse_date(l.get("pDate")) or date_achat
+                    d = ev["date"] or date_achat
                     y2, m2 = int(d[:4]), int(d[5:7])
                 if y2 != san_year(y2, year):
-                    issue_cat("سنة سطر RETOUR مستحيلة", seq, f"{seq}/{year}",
-                              f"شهر {l['_ym']} — اعتُمدت سنة الدوسييه {year}")
+                    issue_cat("سنة حدث اقتطاع مستحيلة", seq, f"{seq}/{year}",
+                              f"شهر {(y2, m2)} — اعتُمدت سنة الدوسييه {year}")
                     y2 = san_year(y2, year)
                 slots.append({"sort": i + 1, "y": y2, "m": m2,
-                              "due": due_str(y2, m2, jour), "status": None,
-                              "amount": None, "line": l, "reg": None, "note": ""})
+                              "due": due_str(y2, m2, jour), "status": "deducted",
+                              "amount": ev["amount"] if ev["amount"] > 0 else (mnt or None),
+                              "line": l, "reg": ev["reg"], "note": ""})
         else:
             plan_mode = "single"
             mnt = mnt if mnt > 0 else total_achat
@@ -1309,121 +1397,41 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         if not cfg["seq_shift"] and eff_seq == seq:
             shared["years_seen"][year] = max(shared["years_seen"].get(year, 0), seq)
 
-        # --- ربط أسطر RETOUR بالأقساط
-        line_slot = {}
-        if plan_mode == "lines":
-            for s in slots:
-                if s["line"] is not None:
-                    line_slot[clean(s["line"].get("IDTextLIG"))] = s
-        else:
-            for l in lines:
-                target = None
-                if l["_ym"]:
-                    for s in slots:
-                        if s["line"] is None and s["status"] is None and (s["y"], s["m"]) == l["_ym"]:
-                            target = s
-                            break
-                if target is None:
-                    for s in slots:
-                        if s["line"] is None and s["status"] is None:
-                            target = s
-                            break
-                if target is None:
-                    last_y, last_m = (slots[-1]["y"], slots[-1]["m"]) if slots else (year, 1)
-                    y2, m2 = add_months_ym(last_y, last_m, 1)
-                    target = {"sort": len(slots) + 1, "y": y2, "m": m2,
-                              "due": due_str(y2, m2, jour), "status": None,
-                              "amount": None, "line": l, "reg": None,
-                              "note": "سطر RETOUR زائد عن الخطة"}
-                    slots.append(target)
-                    issue_cat("سطر RETOUR زائد عن الخطة", seq, f"{seq}/{year}",
-                              f"شهر {l['_ym']} مبلغ {num(l.get('pMnt')):g}")
-                else:
-                    target["line"] = l
-                line_slot[clean(l.get("IDTextLIG"))] = target
-
-        # --- ربط الدفعات بالأقساط
-        extra_cash = []
-        for g in regs:
-            tl = clean(g.get("IDTextLIG"))
-            target = None
-            if tl in line_slot:
-                target = line_slot[tl]
-            elif g["_ym"]:
-                for s in slots:
-                    if s["reg"] is None and s["line"] is None and s["status"] is None \
-                            and (s["y"], s["m"]) == g["_ym"]:
-                        target = s
-                        break
-            if target is None:
-                for s in slots:
-                    if s["reg"] is None and s["status"] is None:
-                        target = s
-                        break
-            if target is None:
-                last_y, last_m = slots[-1]["y"], slots[-1]["m"]
-                y2, m2 = add_months_ym(last_y, last_m, 1)
-                target = {"sort": len(slots) + 1, "y": y2, "m": m2,
-                          "due": due_str(y2, m2, jour), "status": None,
-                          "amount": None, "line": None, "reg": g,
-                          "note": "دفعة زائدة عن الخطة"}
-                slots.append(target)
-                issue_cat("دفعة زائدة عن الخطة", seq, f"{seq}/{year}",
-                          f"IDReglement={clean(g.get('IDReglement'))} مبلغ {num(g.get('Montant')):g}")
-            elif target["reg"] is None:
-                target["reg"] = g
-            else:
-                extra_cash.append((target, g))
-                issue_cat("دفعات متعددة على نفس القسط", seq, f"{seq}/{year}",
-                          f"IDReglement={clean(g.get('IDReglement'))}")
-
-        # --- تسمية الحالات من EtatX (أسطر RETOUR) والدفعات — هنا يُحلّ «معلق» الخاطئ
-        cash_rows = []
-        for s in slots:
-            if s["line"] is not None:
-                code = inum(s["line"].get("EtatX"), -1)
-                base = ETAT_STATUS.get(code)
-                if base is None:
-                    base = "rejected"
-                    issue_cat("كود حالة غير معروف", seq, f"{seq}/{year}",
-                              f"EtatX={code} في سطر {clean(s['line'].get('IDTextLIG'))} — اعتُبر مرفوضاً")
-                s["status"] = base
-                amt = num(s["line"].get("pMnt"))
-                s["amount"] = amt if amt > 0 else mnt
-                if s["reg"] is not None:
-                    if base == "deducted":
-                        reg_amt = num(s["reg"].get("Montant"))
-                        if abs(reg_amt - s["amount"]) > 0.01:
-                            issue_cat("مبلغ دفعة لا يطابق سطر مقتطع", seq, f"{seq}/{year}",
-                                      f"IDReglement={clean(s['reg'].get('IDReglement'))} "
-                                      f"دفعة={reg_amt:g} سطر={s['amount']:g}")
-                    else:
-                        s["status"] = "manual_paid"
-                        cash_rows.append((s, s["reg"]))
-            elif s["reg"] is not None:
-                code = inum(s["reg"].get("EtatX"), -1)
-                if code == 0:
-                    s["status"] = "deducted"       # سجل خصم عبر بريد الجزائر
-                else:
-                    s["status"] = "manual_paid"
-                    cash_rows.append((s, s["reg"]))
-                amt = num(s["reg"].get("Montant"))
-                s["amount"] = amt if amt > 0 else mnt
-
-        # --- عدادات النظام القديم (NBEchREG/NBEchAVN): أقساط مدفوعة بلا دليل مباشر
+        # --- إسناد حالات الأقساط: الاقتطاع الفعلي بالترتيب (FIFO) + عدادات القديم
+        #     عدد الأقساط المقتطعة = الأكبر بين (NbEchINI - NbEchRST) وأدلة EtatX=1
+        #     وNBEchREG+NBEchAVN، مقيّداً بسقف المال المستلم فعلاً حسب محاسبة
+        #     النظام القديم (TotalAchat - TotalReste) — كي لا يظهر دوسييه متمّماً
+        #     ولا ديناً وهمياً حتى لو كانت عداداته أو أدلته متضاربة.
         if plan_mode == "plan":
-            paid_evidence = sum(1 for s in slots if s["status"] in ("deducted", "manual_paid"))
-            hint_fill = max(0, min(nb_reg_ct + nb_avn, len(slots)) - paid_evidence)
-            for s in slots:
-                if hint_fill <= 0:
-                    break
-                if s["status"] is None:
+            candidates = []
+            if nb_ini > 0 and 0 <= nb_rst_ct <= len(slots):
+                candidates.append(len(slots) - nb_rst_ct)     # العداد الرسمي للنظام القديم
+            candidates.append(min(len(events), len(slots)))   # الدليل المصرفي (EtatX=1 + الدفعات)
+            if nb_reg_ct + nb_avn > 0:
+                candidates.append(min(nb_reg_ct + nb_avn, len(slots)))
+            n_paid = max(candidates) if candidates else 0
+            if old_rest <= 0:
+                n_paid = len(slots)          # دوسييه مسدّد بالكامل حسب النظام القديم
+            elif mnt > 0 and total_achat > 0:
+                money_paid_old = total_achat - old_rest
+                n_paid = min(n_paid, int(money_paid_old / mnt + 1e-7))
+            n_paid = max(0, min(n_paid, len(slots)))
+            counter_filled_total += max(0, n_paid - len(events))
+            for k, s in enumerate(slots):
+                if k < n_paid:
                     s["status"] = "deducted"
-                    s["amount"] = mnt
-                    hint_fill -= 1
-                    issue_cat("قسط مدفوع بلا دليل RETOUR", seq, f"{seq}/{year}",
-                              f"القسط {s['sort']}/{len(slots)} اعتُبر مقتطعاً "
-                              f"حسب NBEchREG={nb_reg_ct} + NBEchAVN={nb_avn}")
+                    if k < len(events):
+                        ev = events[k]
+                        s["line"] = ev["line"]
+                        s["reg"] = ev["reg"]
+                        if (ev["amount"] or 0) > 0:
+                            s["amount"] = ev["amount"]
+            if len(events) > n_paid:
+                excess_money = sum((ev["amount"] or 0) for ev in events[n_paid:])
+                issue_cat("أدلة اقتطاع تتجاوز المبلغ المسجّل", seq, f"{seq}/{year}",
+                          f"{len(events) - n_paid} حدث اقتطاع ({excess_money:g} دج) يتجاوز العدد "
+                          f"المستنتج من عدادات القديم ومحاسبته ({n_paid}) — غالباً بيانات قديمة "
+                          "غير متسقة؛ لم تُسجَّل كأقساط كي لا يظهر الدوسييه متمّماً خطأً")
 
         # --- الباقي: معلق (دين)، وفي وضع القسط الواحد المتبقي هو الحقيقة
         for s in slots:
@@ -1441,7 +1449,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                     issue_cat("دوسييه مدفوع بلا أقساط مسجلة", seq, f"{seq}/{year}",
                               f"المتبقي القديم={old_rest:g} — اعتُبر مقتطعاً بالكامل")
 
-        # --- متبقي بلا خطة (وضع الأسطر): قسط إضافي بالمتبقي
+        # --- متبقي بلا خطة (وضع الأحداث): قسط إضافي بالمتبقي
         if plan_mode == "lines" and old_rest > 0:
             paid_sum = sum(s["amount"] or 0 for s in slots
                            if s["status"] in ("deducted", "manual_paid"))
@@ -1486,31 +1494,14 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             mstat[0] += 1
             mstat[1] += s["amount"] or 0
             if s["status"] in OWED_STATUSES:
-                shared["owed_by_cust"][cust_id] = \
-                    shared["owed_by_cust"].get(cust_id, 0.0) + (s["amount"] or 0)
+                owed_add(cust_id, s["amount"] or 0)
 
-        # --- دفعات الاقتطاع (أسطر RETOUR مقتطعة) — تظهر في سجل دفعات الزبون
+        # --- دفعات الاقتطاع (الأحداث المقتطعة فعلاً EtatX=1 أو دفعة بلا سطر نجاح)
         insert_retour_payments(item_id, cust_id, slots, visible_ref)
 
-        # --- الدفعات النقدية (ReglementLST) المرتبطة بأقساط هذه الفئة
-        for s, g in cash_rows + extra_cash:
-            receipt = clean(g.get("IDReglement")) or f"N{s['sort']}-{seq}-{year}"
-            if cur.execute("SELECT 1 FROM payments WHERE store_id=? AND receipt_number=?",
-                           (store_id, f"{cfg['receipt_prefix']}{receipt}")).fetchone():
-                issue_cat("رقم وصل دفعة مكرر — لم تُنقل", receipt, clean(g.get("NomCliFR")),
-                          f"دوسييه {seq}/{year}")
-                continue
-            pay_date = g["_date"] or date_achat
-            cur.execute(
-                build_insert("payments", PAYMENT_COLS,
-                             {"deleted_at": "NULL", "version": "1", "device_id": "NULL"}),
-                (new_uuid(), store_id, cust_id, item_id, s.get("_inst_id"),
-                 round(num(g.get("Montant")), 2), args.reg_method, pay_date,
-                 f"{cfg['receipt_prefix']}{receipt}",
-                 f"{cat_label} | {clean(g.get('FichierTXT'))} | دوسييه {seq}/{year} | "
-                 f"{clean(g.get('NomCliFR'))}".strip(" |"),
-                 shared["mig_id"], f"{pay_date} 12:00:00", f"{pay_date} 12:00:00"))
-            n_cash_pay += 1
+        # ملاحظة: كل سجلات ReglementLST لهذا الدوسييه استُهلكت ضمن أحداث الاقتطاع
+        # أعلاه — لا تُسجَّل ثانية كدفعات نقدية (تفادي الحساب المزدوج). الدفعات
+        # النقدية المستقلة تُنقل لاحقاً فقط لأدلة مال بلا دوسييه معالَج (القسم 4).
 
         # --- مطابقة المتبقي على مستوى الدوسييه
         owed = sum(s["amount"] or 0 for s in slots if s["status"] in OWED_STATUSES)
@@ -1606,6 +1597,21 @@ def import_category(cur, args, cfg, store_id, shared, ts):
         for raw_doss, ls in sorted(doss_map.items()):
             ls.sort(key=line_sort_key)
             dref_o = parse_dossier(raw_doss)
+            # الأحداث المقتطعة فعلاً (EtatX=1) هي الأقساط المدفوعة — المحاولات
+            # الفاشلة (EtatX=0) تُحصى فقط ولا تُنشئ أقساطاً ولا دفعات (فهي
+            # تكرار شهري لنفس القسط المدين حتى يُسدّد — عدّها أقساطاً يضخّم
+            # العقد عشرات الأضعاف كما حدث في النسخ السابقة).
+            evs_o = [l for l in ls if inum(l.get("EtatX"), -1) == ETAT_PAID]
+            attempts_o = len(ls) - len(evs_o)
+            attempts_total += attempts_o
+            if not evs_o:
+                issue_cat("دوسييه TextLIG بلا اقتطاع فعلي — لم يُنقل", raw_doss or "؟",
+                          strip_honorific(clean(ls[0].get("pNom"))),
+                          f"{len(ls)} محاولة فاشلة (EtatX=0) بلا أي سطر مقتطع — لا مال ولا خطة "
+                          "في المصدر؛ سُجّلت المحاولات في هذا التقرير فقط")
+                if dref_o:
+                    processed_drefs.add(dref_o)
+                continue
             if dref_o and 1990 <= dref_o[1] <= 2100 and dref_o[0] > 0:
                 # مرجع رقمي صالح لكن دوسييهه غير موجود في AchatsLST — نفس مساحة الفئة
                 seq_o, year_o = dref_o
@@ -1635,7 +1641,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             mnt_o = Counter(amts_o).most_common(1)[0][0] if amts_o else 0
 
             slots = []
-            for i, l in enumerate(ls):
+            for i, l in enumerate(evs_o):
                 if l["_ym"]:
                     y2, m2 = l["_ym"]
                 else:
@@ -1643,35 +1649,31 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                     y2, m2 = int(dd[:4]), int(dd[5:7])
                 y2 = san_year(y2, year)
                 slots.append({"sort": i + 1, "y": y2, "m": m2,
-                              "due": due_str(y2, m2, jour), "status": None,
+                              "due": due_str(y2, m2, jour), "status": "deducted",
                               "amount": None, "line": l, "reg": None, "note": ""})
             for s in slots:
-                code = inum(s["line"].get("EtatX"), -1)
-                base_st = ETAT_STATUS.get(code)
-                if base_st is None:
-                    base_st = "rejected"
-                    issue_cat("كود حالة غير معروف", eff_seq, ref_note,
-                              f"EtatX={code} في سطر {clean(s['line'].get('IDTextLIG'))} — اعتُبر مرفوضاً")
-                s["status"] = base_st
                 amt_o = num(s["line"].get("pMnt"))
                 s["amount"] = amt_o if amt_o > 0 else (mnt_o if mnt_o > 0 else 0)
 
             total_o = sum(s["amount"] or 0 for s in slots)
-            # دوسييه جارٍ؟ آخر اقتطاع له في الشهر الحالي أو السابق — العقد
-            # يُبقى نشطاً حتى لو اقتُطعت كل الأسطر المعروفة، لأن أسطر أشهر
-            # قادمة ستواصل القدوم في ملفات RETOUR الجديدة (مشكلة العقود
+            # دوسييه جارٍ؟ آخر محاولة (مقتطعة أو فاشلة) في الشهر الحالي أو السابق —
+            # العقد يُبقى نشطاً: المحاولات الفاشلة الحديثة تعني أن المدين لا يزال
+            # يُطارد بالاقتطاع حتى لو لم ينجح أي اقتطاع بعد (مشكلة العقود
             # التي ظهرت «منتهية» خطأً لزبائن مثل DEKAR MOHAMED).
-            owed_o = any(s["status"] in OWED_STATUSES for s in slots)
             last_ym_o = max((s["y"], s["m"]) for s in slots) if slots else None
+            last_any = max((l["_ym"] for l in ls if l["_ym"]), default=None)
+            if last_any is not None and (last_ym_o is None or last_any > last_ym_o):
+                last_ym_o = last_any
             a_idx_o = ym_index(int(ts[:4]), int(ts[5:7]))
-            ongoing_o = (last_ym_o is not None and not owed_o
+            ongoing_o = (last_ym_o is not None
                          and ym_index(*last_ym_o) >= a_idx_o - 1)
-            status_c = "active" if (owed_o or ongoing_o) else "completed"
+            status_c = "active" if ongoing_o else "completed"
             ddebut_iso = slots[0]["due"]
             dfin = slots[-1]["due"]
             created_at_o = f"{(parse_date(ls[0].get('pDate')) or ts[:10])} 12:00:00"
             notes_c = (f"[{cat_label}] دوسييه موجود في TextLIG فقط (بلا سجل في AchatsLST) — "
-                       f"نُقل كعقد مستقل من {len(ls)} سطر RETOUR. المرجع الأصلي: "
+                       f"نُقل كعقد مستقل من {len(evs_o)} حدث اقتطاع فعلي "
+                       f"(+{attempts_o} محاولة فاشلة مُحصاة في التقرير). المرجع الأصلي: "
                        f"{raw_doss or ref_note}")
             if ongoing_o:
                 notes_c += (f" {ONGOING_TAG} آخر اقتطاع {last_ym_o[1]:02d}/{last_ym_o[0]} — "
@@ -1726,8 +1728,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                 mstat[0] += 1
                 mstat[1] += s["amount"] or 0
                 if s["status"] in OWED_STATUSES:
-                    shared["owed_by_cust"][cust_id] = \
-                        shared["owed_by_cust"].get(cust_id, 0.0) + (s["amount"] or 0)
+                    owed_add(cust_id, s["amount"] or 0)
 
             # دفعات الاقتطاع الخاصة بعقود TextLIG — تظهر في سجل دفعات الزبون
             insert_retour_payments(item_id, cust_id, slots, visible_ref)
@@ -1736,9 +1737,9 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                 processed_drefs.add(dref_o)
             n_orph_contr += 1
             issue_cat("دوسييه من TextLIG فقط — نُقل كعقد مستقل", eff_seq, ref_note,
-                      f"الزبون {info['name']} ({ccp_l}) — {len(ls)} سطر RETOUR "
-                      f"بمجموع {total_o:g} دج، المرجع الظاهر {visible_ref}"
-                      + (f" — جارٍ (آخر اقتطاع {last_ym_o[1]:02d}/{last_ym_o[0]})" if ongoing_o else ""))
+                      f"الزبون {info['name']} ({ccp_l}) — {len(evs_o)} حدث اقتطاع فعلي "
+                      f"(+{attempts_o} محاولة فاشلة) بمجموع {total_o:g} دج، المرجع الظاهر {visible_ref}"
+                      + (f" — جارٍ (آخر محاولة {last_ym_o[1]:02d}/{last_ym_o[0]})" if ongoing_o else ""))
 
     # ================================================================
     # 4) دفعات لم تُلحق بأي عقد -> دفعات نقدية مستقلة لزبونها
@@ -1792,10 +1793,12 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     # 5) إنقاذ أسطر RETOUR يتيمة — النقل عبر pCCP (الهوية = الحساب)
     #    أسطر فشل ربطها بدوسييهها (مرجع تالف، دوسييه غير موجود في
     #    AchatsLST، أو دوسييه متعدد الزبائن لم يطابق فيها pCCP) لا
-    #    تُهمَل بعد التسجيل في التقرير: تُنقل لصاحب الحساب pCCP —
-    #    تُلحق بقسط عقد الزبون إذا عُرف العقد من (تسلسل المرجع + الزبون
-    #    صاحب الحساب)، وإلا فالمبلغ المقتطع (EtatX=0) يُسجَّل دفعة
+    #    تُهمَل بعد التسجيل في التقرير: المقتطع فعلاً (EtatX=1) تُنقل
+    #    لصاحب الحساب pCCP — يُلحق بقسط عقد الزبون إذا عُرف العقد من
+    #    (تسلسل المرجع + الزبون صاحب الحساب)، وإلا فالمبلغ يُسجَّل دفعة
     #    نقدية على الزبون بغضّ النظر عن الاسم المدوّن على السطر.
+    #    المحاولات الفاشلة (EtatX=0) لا مال فيها — تُحصى في التقرير فقط
+    #    ولا تُنشئ أي قسط أو دفعة.
     # ================================================================
     def line_ym(l):
         """شهر السطر: AnneeX/MoisX وإلا من pDate — وإلا None."""
@@ -1861,7 +1864,6 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             raw_doss_l = clean(l.get("pDoss"))
             ccp_l = norm_ccp(ccp_digits(l.get("pCCP")))
             etat = inum(l.get("EtatX"), -1)
-            status = ETAT_STATUS.get(etat, "rejected")
             amt = num(l.get("pMnt"))
             reason = l["_reason"]
             poste = clean(l.get("pFich")) or None
@@ -1870,18 +1872,26 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             if ym and not (1990 <= ym[0] <= 2100):
                 ym = None
             etat_txt = ETAT_TXT.get(etat, f"كود {etat}")
+            status = "deducted"    # تُنقل فقط الأحداث المقتطعة فعلاً (EtatX=1) — لها مال حقيقي
+
+            if etat != ETAT_PAID:
+                # محاولة لم تُقتطع (EtatX=0 أو كود آخر): لا مال — لا قسط ولا دفعة وهمية
+                rescue[f"محاولة فاشلة ({etat_txt}) — لا مال"] += 1
+                issue_cat("سطر RETOUR يتيم محاولة فاشلة — لا مال، لم يُنقل",
+                          ident or ccp_l or "؟", nm_l,
+                          f"{reason} | pCCP='{clean(l.get('pCCP'))}' | الحالة {etat_txt}")
+                continue
 
             cust_id = existing_ccp.get(ccp_l) if ccp_l else None
-            if cust_id is None and ccp_l and etat == 0 and amt > 0:
+            if cust_id is None and ccp_l and amt > 0:
                 # المال مقتطع فعلاً وحسابه غير موجود في ClientsLST:
                 # يُنشأ سجل زبون بالحساب الحقيقي حتى لا يُفقد المبلغ
                 cust_id = insert_rescue_customer(l, ccp_l)
             if cust_id is None:
                 rescue["بحساب غير معروف — لم يُنقل"] += 1
-                issue_cat("سطر RETOUR يتيم بحساب غير معروف — لم يُنقل",
+                issue_cat("سطر RETOUR يتيم مقتطع بحساب غير معروف — لم يُنقل",
                           ident or ccp_l or "؟", nm_l,
-                          f"{reason} | pCCP='{clean(l.get('pCCP'))}' لا يطابق أي زبون"
-                          + (f" | الحالة {etat_txt} بلا مبلغ" if etat != 0 else ""))
+                          f"{reason} | pCCP='{clean(l.get('pCCP'))}' لا يطابق أي زبون")
                 continue
             if cust_id not in cust_meta:
                 r = cur.execute("SELECT ccp, ccp_key, last_name, first_name"
@@ -1916,7 +1926,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                     attach = cands[0]
 
             if attach is None or ym is None:
-                if etat == 0 and amt > 0:
+                if amt > 0:
                     # بلا عقد مطابق: المبلغ المقتطع يُودع دفعة نقدية على صاحب الحساب
                     receipt = f"RT{cfg['code']}-{ident or f'N{ridx}'}"
                     if cur.execute("SELECT 1 FROM payments WHERE store_id=?"
@@ -1941,14 +1951,10 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                               ident or receipt, nm_l,
                               f"{reason} | pCCP={ccp_l} | شهر {fmt_ym(*ym) if ym else '؟'} "
                               f"مبلغ {amt:g} — لا عقد لزبون الحساب بنفس تسلسل المرجع")
-                elif etat == 0:
+                else:
                     rescue["مقتطع بلا مبلغ — لم يُنقل"] += 1
                     issue_cat("سطر RETOUR يتيم مقتطع بلا مبلغ — لم يُنقل", ident, nm_l,
                               f"{reason} | pMnt='{clean(l.get('pMnt'))}'")
-                else:
-                    rescue[f"بلا عقد ({etat_txt}) — لم يُنقل"] += 1
-                    issue_cat("سطر RETOUR يتيم بلا عقد مطابق — لم يُنقل", ident, nm_l,
-                              f"{reason} | pCCP={ccp_l} | الحالة {etat_txt} — بلا مال يُنقل")
                 continue
 
             # --- ربط السطر بعقد الزبون: قسط الشهر موجود → يُحدَّث بدليل البنك
@@ -1980,11 +1986,9 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                     mstat_n[0] += 1
                     mstat_n[1] += new_amt
                     if rstatus in OWED_STATUSES:
-                        shared["owed_by_cust"][cust_id] = \
-                            shared["owed_by_cust"].get(cust_id, 0.0) - (ramount or 0)
+                        owed_add(cust_id, -(ramount or 0))
                     if status in OWED_STATUSES:
-                        shared["owed_by_cust"][cust_id] = \
-                            shared["owed_by_cust"].get(cust_id, 0.0) + new_amt
+                        owed_add(cust_id, new_amt)
                     rescue["رُبط بقسط عقد الزبون"] += 1
                     if status == "deducted":
                         # دفعة الاقتطاع تُسجَّل في جدول الدفعات أيضاً (سجل دفعات
@@ -2024,8 +2028,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
                 mstat_n[0] += 1
                 mstat_n[1] += ins_amt
                 if status in OWED_STATUSES:
-                    shared["owed_by_cust"][cust_id] = \
-                        shared["owed_by_cust"].get(cust_id, 0.0) + ins_amt
+                    owed_add(cust_id, ins_amt)
                 rescue["قسط إضافي لعقد الزبون"] += 1
                 if status == "deducted":
                     # دفعة الاقتطاع للقسط الإضافي تُسجَّل في جدول الدفعات أيضاً.
@@ -2043,21 +2046,36 @@ def import_category(cur, args, cfg, store_id, shared, ts):
               + (f" | مبلغ الأدعة النقدية: {rescue_money:g} دج" if rescue_money else ""))
 
     # ================================================================
-    # 6) مطابقة المتبقيات على مستوى الزبون
+    # 6) مطابقة المتبقيات على مستوى الزبون — مجمّعة لكل سجل زبون موحّد:
+    #    الزبون الذي يجمع عدة سجلات قديمة بنفس CCP (دُمج) يُقارَن مرة واحدة
+    #    مقابل مجموع متبقيات كل سجلاته في هذه الفئة — لا لكل سجل على حدة
+    #    (مقارنة كل سجل وحده تُظهر فروقاً وهمية ضخمة لزبائن مدمجين).
+    #    المديونية المحسوبة هنا خاصة بهذه الفئة فقط (الفئة الأخرى لها
+    #    تقريرها الخاص بمديونيتها هي).
     # ================================================================
     n_bal = 0
+    rest_by_cust = defaultdict(float)
+    ids_by_cust = defaultdict(list)
+    name_by_cust = {}
     for c in clients:
         cid = str(inum(c.get("IDClients")))
         cust_id = cust_by_id.get(cid)
         if cust_id is None:
             continue
-        old_rest = num(c.get("TotalReste"))
-        computed = shared["owed_by_cust"].get(cust_id, 0.0)
-        if abs(computed - max(old_rest, 0)) > 1:
+        rest_by_cust[cust_id] += num(c.get("TotalReste"))
+        ids_by_cust[cust_id].append(cid)
+        name_by_cust.setdefault(
+            cust_id,
+            f"{clean(c.get('NomCliFR'))} {clean(c.get('PrenCliFR'))}".strip())
+    cat_owed = shared["owed_by_cat"].get(cat_label, {})
+    for cust_id, old_rest_sum in sorted(rest_by_cust.items()):
+        computed = cat_owed.get(cust_id, 0.0)
+        if abs(computed - max(old_rest_sum, 0)) > 1:
             shared["all_balances"].append(
-                (cat_label, f"{clean(c.get('NomCliFR'))} {clean(c.get('PrenCliFR'))}".strip(),
-                 cid, max(old_rest, 0), round(computed, 2),
-                 round(computed - max(old_rest, 0), 2)))
+                (cat_label, name_by_cust.get(cust_id, ""),
+                 "، ".join(ids_by_cust[cust_id]), max(old_rest_sum, 0),
+                 round(computed, 2),
+                 round(computed - max(old_rest_sum, 0), 2)))
             n_bal += 1
 
     print(f"  عقود={n_contracts} بنود={n_items} أقساط={n_install}")
@@ -2067,6 +2085,8 @@ def import_category(cur, args, cfg, store_id, shared, ts):
     if status_counter:
         print("  حالات الأقساط: " + " | ".join(f"{STATUS_AR[k]}={v}"
                                                for k, v in sorted(status_counter.items())))
+    print(f"  محاولات اقتطاع فاشلة EtatX=0 (تقرير فقط — بلا أقساط ولا دفعات): {attempts_total}"
+          f" | أقساط مقتطعة بالعدادات بلا دليل مصرفي: {counter_filled_total}")
     if shifted_contracts:
         print(f"  مراجع أُزاحت داخلياً لتجنب التعارض: {len(shifted_contracts)} "
               f"(المرجع الأصلي محفوظ في المرجع الظاهر وملاحظات العقد)")
@@ -2081,6 +2101,7 @@ def import_category(cur, args, cfg, store_id, shared, ts):
             "payments_cash": n_cash_pay + n_orphan_pay,
             "payments_retour": n_retour_pay,
             "contracts_textlig": n_orph_contr, "customers_textlig": n_orph_cust,
+            "attempts": attempts_total, "counter_filled": counter_filled_total,
             "rescued_lines": n_orphan_lines,
             "rescue_detail": dict(rescue),
             "statuses": dict(status_counter)}
@@ -2267,6 +2288,7 @@ def main():
             "monthly": defaultdict(lambda: defaultdict(
                 lambda: defaultdict(lambda: [0, 0.0]))),
             "owed_by_cust": {},
+            "owed_by_cat": defaultdict(dict),
             "years_seen": {},
             "cat_ids": cat_ids,
             "mig_id": mig_id,
@@ -2370,8 +2392,10 @@ def main():
               + " | حالات: "
               + " | ".join(f"{STATUS_AR[k]}={v}" for k, v in sorted(r["statuses"].items())))
         print(f"  دفعات مسجّلة: نقدي={r['payments_cash']} "
-              f"اقتطاع(RETOUR)={r.get('payments_retour', 0)} "
+              f"اقتطاع فعلي(RETOUR/Reglement)={r.get('payments_retour', 0)} "
               f"— الإجمالي في جدول الدفعات: {r['payments_cash'] + r.get('payments_retour', 0)}")
+        print(f"  محاولات فاشلة EtatX=0 (تقرير فقط): {r.get('attempts', 0)} "
+              f"| مقتطع بالعدادات بلا دليل: {r.get('counter_filled', 0)}")
     print(f"\nملاحظات التقرير: {len(shared['all_issues'])} | "
           f"فروقات متبقيات: {len(shared['all_balances'])}")
 
@@ -2433,10 +2457,10 @@ def main():
         w = csv.writer(fh)
         w.writerow(["الفئة", "IDTextLST", "ملف الدفعة (FichierLibelle)", "تاريخ الدفعة",
                     "عدد الأسطر", "عدد المقتطع", "مجموع المقتطع",
-                    "عدد المرفوض", "مجموع المرفوض", "عدد أخرى", "مجموع أخرى",
-                    "مجموع أسطر الدفعة", "Montant0 (مرفوض)", "Montant1 (مقتطع)",
+                    "عدد الفاشل", "مجموع الفاشل", "عدد أخرى", "مجموع أخرى",
+                    "مجموع أسطر الدفعة", "Montant0 (المقتطع)", "Montant1 (الفاشل)",
                     "Montant2 (أخرى)", "MontantGen",
-                    "فرق المقتطع", "فرق المرفوض", "فرق الإجمالي"])
+                    "فرق المقتطع", "فرق الفاشل", "فرق الإجمالي"])
         w.writerows(shared["batches"])
     if fix_data:
         write_fix_csv(fix_data, paths["fix"])
