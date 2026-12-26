@@ -1553,7 +1553,7 @@ function LicenseSettings() {
                 <span
                   className={
                     "text-sm font-semibold " +
-                    (isExpired ? "text-red-600" : "text-[var(--text-muted)]")
+                    (isExpired ? "text-[var(--color-danger-600)]" : "text-[var(--text-muted)]")
                   }
                 >
                   {statusLabel}
