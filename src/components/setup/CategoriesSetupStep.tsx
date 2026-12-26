@@ -54,7 +54,7 @@ function Field({
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         className={
-          invalid ? "border-red-500" : undefined
+          invalid ? "border-[var(--color-danger-500)]" : undefined
         }
       />
     </label>

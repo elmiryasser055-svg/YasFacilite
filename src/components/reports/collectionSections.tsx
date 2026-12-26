@@ -61,7 +61,7 @@ function SectionCard({
   color: CardColor;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-lg border border-[var(--color-neutral-200)] p-4">
+    <div className="flex items-center gap-3 rounded-lg border border-[var(--color-gray-200)] p-4">
       <div
         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base font-semibold ${cardTone[color]}`}
       >

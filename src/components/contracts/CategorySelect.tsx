@@ -37,7 +37,7 @@ export function CategorySelect({
 
   const selectClass =
     "w-full appearance-none rounded-lg border bg-[var(--bg-hover)] py-2 pe-8 ps-9 text-sm text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--color-primary-500)] disabled:cursor-not-allowed disabled:opacity-60 " +
-    (error ? "border-red-500" : "border-[var(--border-light)]");
+    (error ? "border-[var(--color-danger-500)]" : "border-[var(--border-light)]");
 
   return (
     <label className="block space-y-1.5">
@@ -65,7 +65,7 @@ export function CategorySelect({
         </select>
       </div>
       {error ? (
-        <span className="block text-xs text-red-600">{error}</span>
+        <span className="block text-xs text-[var(--color-danger-600)]">{error}</span>
       ) : (
         <span className="block text-[11px] text-[var(--text-muted)]">
           {t("contracts.categoryHint")}

@@ -126,7 +126,7 @@ export function PrelevementPrintModal({
           </div>
 
           {/* المعاينة على الشاشة (مصغّرة) — الطباعة تتم من النسخة داخل البوابة */}
-          <div className="pf-screen-preview rounded-xl border border-[var(--border)] bg-white p-4">
+          <div className="pf-screen-preview rounded-xl border border-[var(--border-light)] bg-white p-4">
             <PrelevementForm data={formData} />
           </div>
 
