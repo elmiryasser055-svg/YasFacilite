@@ -8,7 +8,8 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["Inter", "Segoe UI", "system-ui", "sans-serif"],
+        // Cairo أساسي (يغطي العربية واللاتينية)، Inter احتياطي للاتينية.
+        sans: ["Cairo", "Inter", "Segoe UI", "system-ui", "sans-serif"],
         mono: ["JetBrains Mono", "Fira Code", "monospace"],
       },
     },
