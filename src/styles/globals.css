@@ -250,6 +250,16 @@ html {
     border-color: var(--border-light);
   }
 
+  /* تركيز لوحة المفاتيح: حلقة واضحة حول الأزرار والروابط والقوائم عند
+     التنقل بلوحة المفاتيح (WCAG 2.4.7) — لا تظهر عند نقر الفأرة.
+     كانت تقتصر سابقًا على حقول الإدخال فقط (.yc-input:focus). */
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+  }
+
   html {
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
